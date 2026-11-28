@@ -22,6 +22,7 @@ using namespace godot;
 		return m_name; \
 	}
 
+class BoneClothMeshPainter;
 class BoneClothSimulator3DGizmoPlugin;
 
 inline uint64_t pack_edge(uint32_t p_a, uint32_t p_b) {
@@ -31,6 +32,7 @@ inline uint64_t pack_edge(uint32_t p_a, uint32_t p_b) {
 class BoneClothSimulator3D : public SkeletonModifier3D {
 	GDCLASS(BoneClothSimulator3D, SkeletonModifier3D)
 
+	friend class BoneClothMeshPainter;
 	friend class BoneClothSimulator3DGizmoPlugin;
 
 public:
@@ -311,6 +313,7 @@ private:
 	NodePath mesh_instance;
 	float mesh_point_spacing = 0.05f;
 	PackedVector4Array mesh_paint;
+	float mesh_paint_spacing = 0.0f;
 	LocalVector<JointRef> mesh_point_joints;
 	LocalVector<MeshWeights> mesh_point_weights;
 	LocalVector<Vector3i> mesh_triangles;
@@ -367,6 +370,8 @@ private:
 	void _build_links();
 	void _build_bends();
 	void _add_bends(const LocalVector<Vector3i> &p_triangles);
+	bool _weld_mesh(Skeleton3D *p_skeleton, MeshPoints &r_points, LocalVector<LocalVector<uint32_t>> &r_to_points) const;
+	void _read_paint(const LocalVector<Vector3> &p_positions, float p_units, LocalVector<int> &r_paints) const;
 	bool _read_mesh(Skeleton3D *p_skeleton, MeshPoints &r_points, LocalVector<LocalVector<bool>> &r_cloth) const;
 	void _reduce_mesh(MeshPoints &r_points) const;
 	void _join_pieces(MeshPoints &r_points) const;
@@ -452,6 +457,8 @@ public:
 	float get_mesh_point_spacing() const;
 	void set_mesh_paint(const PackedVector4Array &p_paint);
 	PackedVector4Array get_mesh_paint() const;
+	void set_mesh_paint_spacing(float p_spacing);
+	float get_mesh_paint_spacing() const;
 
 	void set_chain_count(int p_count);
 	int get_chain_count() const;

@@ -11,6 +11,7 @@
 #include "collision/bone_cloth_collision_tapered_capsule_3d.h"
 
 #include "editor/bone_cloth_3d_gizmo_plugin.h"
+#include "editor/bone_cloth_mesh_painter.h"
 #include "editor/bone_cloth_simulator_3d_editor_plugin.h"
 
 #include <gdextension_interface.h>
@@ -38,6 +39,7 @@ void initialize_bone_cloth_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_INTERNAL_CLASS(BoneClothCollision3DGizmoPlugin);
 		GDREGISTER_INTERNAL_CLASS(BoneClothSimulator3DGizmoPlugin);
 		GDREGISTER_INTERNAL_CLASS(BoneClothSimulator3DMenu);
+		GDREGISTER_INTERNAL_CLASS(BoneClothMeshPainter);
 		GDREGISTER_INTERNAL_CLASS(BoneClothSimulator3DEditorPlugin);
 		EditorPlugins::add_by_type<BoneClothSimulator3DEditorPlugin>();
 	}

@@ -100,6 +100,7 @@ void BoneClothSimulator3D::_bind_methods() {
 	BIND_PROPERTY(PropertyInfo(Variant::NODE_PATH, "mesh_instance", PROPERTY_HINT_NODE_PATH_VALID_TYPES, "MeshInstance3D"), mesh_instance, "path");
 	BIND_PROPERTY(PropertyInfo(Variant::FLOAT, "mesh_point_spacing", PROPERTY_HINT_RANGE, "0.01,0.2,0.001,or_greater,suffix:m"), mesh_point_spacing, "spacing");
 	BIND_PROPERTY(PropertyInfo(Variant::PACKED_VECTOR4_ARRAY, "mesh_paint", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), mesh_paint, "paint");
+	BIND_PROPERTY(PropertyInfo(Variant::FLOAT, "mesh_paint_spacing", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), mesh_paint_spacing, "spacing");
 	ADD_GROUP("", "");
 
 	// godot-cpp에는 ADD_ARRAY_COUNT가 없어서 PROPERTY_USAGE_ARRAY로 대신한다.
@@ -505,6 +506,15 @@ void BoneClothSimulator3D::set_mesh_paint(const PackedVector4Array &p_paint) {
 
 PackedVector4Array BoneClothSimulator3D::get_mesh_paint() const {
 	return mesh_paint;
+}
+
+void BoneClothSimulator3D::set_mesh_paint_spacing(float p_spacing) {
+	mesh_paint_spacing = MAX(p_spacing, 0.0f);
+	joints_dirty = true;
+}
+
+float BoneClothSimulator3D::get_mesh_paint_spacing() const {
+	return mesh_paint_spacing;
 }
 
 void BoneClothSimulator3D::set_chain_count(int p_count) {
@@ -961,7 +971,7 @@ PackedStringArray BoneClothSimulator3D::_get_configuration_warnings() const {
 			moves = int(mesh_paint[i].w) == MESH_PAINT_MOVE;
 		}
 		if (!moves) {
-			warnings.push_back("Nothing is painted Move, so the mesh does not sway. Paint the cloth Move and the part it hangs from, such as the waistband, Fixed.");
+			warnings.push_back("Nothing is painted Move, so the mesh does not sway. With the Move tool in the 3D toolbar, paint the cloth that sways; with Fixed, the part it hangs from, such as the waistband.");
 		}
 	}
 

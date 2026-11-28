@@ -246,7 +246,7 @@ static void map_vertex(const Vector3 &p_position, const LocalVector<Vector3> &p_
 	}
 }
 
-bool BoneClothSimulator3D::_read_mesh(Skeleton3D *p_skeleton, MeshPoints &r_points, LocalVector<LocalVector<bool>> &r_cloth) const {
+bool BoneClothSimulator3D::_weld_mesh(Skeleton3D *p_skeleton, MeshPoints &r_points, LocalVector<LocalVector<uint32_t>> &r_to_points) const {
 	const MeshInstance3D *mesh_node = Object::cast_to<MeshInstance3D>(get_node_or_null(mesh_instance));
 	const Ref<ArrayMesh> mesh = mesh_node ? mesh_node->get_mesh() : Ref<ArrayMesh>();
 	if (mesh.is_null() || mesh_node->get_skin().is_null()) {
@@ -259,8 +259,7 @@ bool BoneClothSimulator3D::_read_mesh(Skeleton3D *p_skeleton, MeshPoints &r_poin
 
 	const float weld = WELD_DISTANCE * units_per_meter;
 	HashMap<Vector3i, uint32_t> welded;
-	LocalVector<LocalVector<uint32_t>> to_points;
-	to_points.resize(mesh->get_surface_count());
+	r_to_points.resize(mesh->get_surface_count());
 	for (int s = 0; s < mesh->get_surface_count(); s++) {
 		if (mesh->surface_get_primitive_type(s) != Mesh::PRIMITIVE_TRIANGLES) {
 			continue;
@@ -282,7 +281,7 @@ bool BoneClothSimulator3D::_read_mesh(Skeleton3D *p_skeleton, MeshPoints &r_poin
 		}
 
 		const int64_t per_vertex = bones.size() / vertices.size();
-		LocalVector<uint32_t> &to_point = to_points[s];
+		LocalVector<uint32_t> &to_point = r_to_points[s];
 		to_point.resize(vertices.size());
 		for (int64_t v = 0; v < vertices.size(); v++) {
 			Vector3 position;
@@ -320,21 +319,38 @@ bool BoneClothSimulator3D::_read_mesh(Skeleton3D *p_skeleton, MeshPoints &r_poin
 			}
 		}
 	}
+	for (uint32_t p = 0; p < r_points.positions.size(); p++) {
+		r_points.fixed.push_back(false);
+	}
+	return !r_points.indices.is_empty();
+}
 
-	const float reach = mesh_point_spacing * units_per_meter;
-	const float paint_reach = reach * PAINT_REACH;
-	HashMap<Vector3i, LocalVector<uint32_t>> paint_cells;
+void BoneClothSimulator3D::_read_paint(const LocalVector<Vector3> &p_positions, float p_units, LocalVector<int> &r_paints) const {
+	const float reach = MAX(mesh_point_spacing, mesh_paint_spacing) * p_units * PAINT_REACH;
+	HashMap<Vector3i, LocalVector<uint32_t>> cells;
 	for (int64_t i = 0; i < mesh_paint.size(); i++) {
 		const Vector4 &point = mesh_paint[i];
-		paint_cells[Vector3i((Vector3(point.x, point.y, point.z) / paint_reach).floor())].push_back(uint32_t(i));
+		cells[Vector3i((Vector3(point.x, point.y, point.z) / reach).floor())].push_back(uint32_t(i));
 	}
+	r_paints.resize(p_positions.size());
+	for (uint32_t p = 0; p < p_positions.size(); p++) {
+		r_paints[p] = get_paint(mesh_paint, cells, reach, p_positions[p]);
+	}
+}
+
+bool BoneClothSimulator3D::_read_mesh(Skeleton3D *p_skeleton, MeshPoints &r_points, LocalVector<LocalVector<bool>> &r_cloth) const {
+	LocalVector<LocalVector<uint32_t>> to_points;
+	if (!_weld_mesh(p_skeleton, r_points, to_points)) {
+		return false;
+	}
+
+	const float reach = mesh_point_spacing * units_per_meter;
 	LocalVector<int> paints;
-	paints.resize(r_points.positions.size());
+	_read_paint(r_points.positions, units_per_meter, paints);
 	HashMap<Vector3i, LocalVector<uint32_t>> free_cells;
 	for (uint32_t p = 0; p < r_points.positions.size(); p++) {
-		paints[p] = get_paint(mesh_paint, paint_cells, paint_reach, r_points.positions[p]);
 		// 칠하지 않은 점도 움직이는 점의 삼각형에 걸려 프록시에 들어오면 몸에 붙어 있어야 한다.
-		r_points.fixed.push_back(paints[p] != MESH_PAINT_MOVE);
+		r_points.fixed[p] = paints[p] != MESH_PAINT_MOVE;
 		if (!r_points.fixed[p]) {
 			free_cells[Vector3i((r_points.positions[p] / reach).floor())].push_back(p);
 		}

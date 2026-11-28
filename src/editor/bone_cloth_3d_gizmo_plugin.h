@@ -3,8 +3,11 @@
 #include <godot_cpp/classes/camera3d.hpp>
 #include <godot_cpp/classes/editor_node3d_gizmo.hpp>
 #include <godot_cpp/classes/editor_node3d_gizmo_plugin.hpp>
+#include <godot_cpp/classes/shader_material.hpp>
 
 using namespace godot;
+
+class BoneClothMeshPainter;
 
 enum BoneClothShow {
 	SHOW_RADIUS,
@@ -61,10 +64,14 @@ public:
 class BoneClothSimulator3DGizmoPlugin : public EditorNode3DGizmoPlugin {
 	GDCLASS(BoneClothSimulator3DGizmoPlugin, EditorNode3DGizmoPlugin)
 
+	Ref<ShaderMaterial> paint_points;
+
 protected:
 	static void _bind_methods();
 
 public:
+	BoneClothMeshPainter *painter = nullptr;
+
 	bool _has_gizmo(Node3D *p_for_node_3d) const override;
 	String _get_gizmo_name() const override;
 	int32_t _get_priority() const override;

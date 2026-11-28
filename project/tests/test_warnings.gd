@@ -60,7 +60,7 @@ const EXPECTED := {
 		[],
 	],
 	"MeshNotPainted": [
-		["Nothing is painted Move, so the mesh does not sway. Paint the cloth Move and the part it hangs from, such as the waistband, Fixed."],
+		["Nothing is painted Move, so the mesh does not sway. With the Move tool in the 3D toolbar, paint the cloth that sways; with Fixed, the part it hangs from, such as the waistband."],
 		[],
 	],
 }

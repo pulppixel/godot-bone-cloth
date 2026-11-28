@@ -3,6 +3,7 @@
 #include "bone_cloth_simulator_3d.h"
 
 #include "editor/bone_cloth_3d_gizmo_plugin.h"
+#include "editor/bone_cloth_mesh_painter.h"
 
 #include <godot_cpp/classes/confirmation_dialog.hpp>
 #include <godot_cpp/classes/editor_file_dialog.hpp>
@@ -51,6 +52,7 @@ class BoneClothSimulator3DEditorPlugin : public EditorPlugin {
 	GDCLASS(BoneClothSimulator3DEditorPlugin, EditorPlugin)
 
 	BoneClothSimulator3DMenu *menu = nullptr;
+	BoneClothMeshPainter *painter = nullptr;
 	Ref<BoneClothCollision3DGizmoPlugin> collision_gizmo_plugin;
 	Ref<BoneClothSimulator3DGizmoPlugin> simulator_gizmo_plugin;
 
@@ -63,4 +65,5 @@ public:
 	bool _handles(Object *p_object) const override;
 	void _edit(Object *p_object) override;
 	void _make_visible(bool p_visible) override;
+	int32_t _forward_3d_gui_input(Camera3D *p_viewport_camera, const Ref<InputEvent> &p_event) override;
 };
