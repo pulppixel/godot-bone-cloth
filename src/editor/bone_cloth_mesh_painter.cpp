@@ -8,7 +8,6 @@
 #include <godot_cpp/classes/input_event_mouse_motion.hpp>
 #include <godot_cpp/classes/label.hpp>
 #include <godot_cpp/classes/mesh_instance3d.hpp>
-#include <godot_cpp/classes/v_separator.hpp>
 #include <godot_cpp/core/class_db.hpp>
 
 using namespace godot;
@@ -37,7 +36,6 @@ void BoneClothMeshPainter::_bind_methods() {
 }
 
 BoneClothMeshPainter::BoneClothMeshPainter() {
-	add_child(memnew(VSeparator));
 
 	tool_group.instantiate();
 	tool_group->set_allow_unpress(true);
