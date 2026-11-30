@@ -63,6 +63,7 @@ const EXPECTED := {
 		["Nothing is painted Move, so the mesh does not sway. With the Move tool in the 3D toolbar, paint the cloth that sways; with Fixed, the part it hangs from, such as the waistband."],
 		[],
 	],
+	"MeshBuilt": [[], []],
 }
 
 
@@ -155,6 +156,46 @@ static func _set_up(p_case: String, p_simulator: Node) -> void:
 		mesh.skin = Skin.new()
 		p_simulator.get_parent().add_child(mesh)
 		p_simulator.set("mesh_instance", NodePath("../Mesh"))
+	if p_case == "MeshBuilt":
+		p_simulator.get_parent().add_child(_strip())
+		p_simulator.set("mesh_instance", NodePath("../Strip"))
+		var paint := PackedVector4Array()
+		for row in 6:
+			for column in 5:
+				var mark := BoneClothSimulator3D.MESH_PAINT_FIXED if row == 0 else BoneClothSimulator3D.MESH_PAINT_MOVE
+				paint.append(Vector4(column * 0.05 - 0.1, -row * 0.05, 0, mark))
+		p_simulator.set("mesh_paint", paint)
+
+
+static func _strip() -> MeshInstance3D:
+	var vertices := PackedVector3Array()
+	var bones := PackedInt32Array()
+	var weights := PackedFloat32Array()
+	for row in 6:
+		for column in 5:
+			vertices.append(Vector3(column * 0.05 - 0.1, -row * 0.05, 0))
+			bones.append_array([0, 0, 0, 0])
+			weights.append_array([1.0, 0.0, 0.0, 0.0])
+	var indices := PackedInt32Array()
+	for row in 5:
+		for column in 4:
+			var a := row * 5 + column
+			indices.append_array([a, a + 1, a + 5, a + 1, a + 6, a + 5])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_BONES] = bones
+	arrays[Mesh.ARRAY_WEIGHTS] = weights
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var skin := Skin.new()
+	skin.add_named_bind("b0", Transform3D())
+	var strip := MeshInstance3D.new()
+	strip.name = "Strip"
+	strip.mesh = mesh
+	strip.skin = skin
+	return strip
 
 
 static func _collision(p_class: String, p_name: String) -> Node:

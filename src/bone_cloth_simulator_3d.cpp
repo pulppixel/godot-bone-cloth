@@ -979,7 +979,7 @@ PackedStringArray BoneClothSimulator3D::_get_configuration_warnings() const {
 		warnings.push_back(vformat("Backstop bone '%s' is not in the skeleton.", backstop_bone_name));
 	}
 
-	for (uint32_t c = 0; c < chains.size(); c++) {
+	for (uint32_t c = 0; c < chains.size() && mesh_instance.is_empty(); c++) {
 		const Chain &chain = chains[c];
 		PackedStringArray problems;
 		if (skeleton) {
