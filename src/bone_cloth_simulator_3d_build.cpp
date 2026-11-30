@@ -434,7 +434,7 @@ void BoneClothSimulator3D::_build_sync(Skeleton3D *p_skeleton) {
 
 		for (const SyncBone &sync_bone : sync_bones) {
 			bool inherited = false;
-			const int start = mesh_instance.is_empty() ? p_skeleton->get_bone_parent(chain.joints[0].bone) : mesh_point_weights[chain.joints[0].bone].bones[0];
+			const int start = mesh_mode ? mesh_point_weights[chain.joints[0].mesh_point].bones[0] : p_skeleton->get_bone_parent(chain.joints[0].bone);
 			for (int bone = start; bone >= 0; bone = p_skeleton->get_bone_parent(bone)) {
 				if (bone == sync_bone.bone) {
 					inherited = true;
@@ -485,7 +485,7 @@ void BoneClothSimulator3D::_rebuild_if_changed(Skeleton3D *p_skeleton) {
 	if (joints_dirty) {
 		joints_dirty = false;
 		needs_reset = true;
-		if (!mesh_instance.is_empty()) {
+		if (mesh_mode) {
 			_build_mesh(p_skeleton);
 			_build_wind(p_skeleton);
 			_build_sync(p_skeleton);

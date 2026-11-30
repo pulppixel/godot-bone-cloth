@@ -111,25 +111,48 @@ static Dictionary get_surface_lods(const Ref<ArrayMesh> &p_mesh, int p_surface) 
 	return result;
 }
 
-static int get_paint(const PackedVector4Array &p_paint, const HashMap<Vector3i, LocalVector<uint32_t>> &p_cells, float p_reach, const Vector3 &p_position) {
-	int paint = BoneClothSimulator3D::MESH_PAINT_NONE;
-	float nearest = p_reach;
-	const Vector3i cell = Vector3i((p_position / p_reach).floor());
+static Vector3i get_cell(const Vector3 &p_position, float p_size) {
+	return Vector3i((p_position / p_size).floor());
+}
+
+template <typename F>
+static void visit_near_cells(const HashMap<Vector3i, LocalVector<uint32_t>> &p_cells, float p_size, const Vector3 &p_position, F p_visit) {
+	const Vector3i cell = get_cell(p_position, p_size);
 	for (int i = 0; i < 27; i++) {
 		const LocalVector<uint32_t> *found = p_cells.getptr(cell + Vector3i(i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1));
 		for (uint32_t k = 0; found && k < found->size(); k++) {
-			const Vector4 &point = p_paint[(*found)[k]];
-			const float distance = p_position.distance_to(Vector3(point.x, point.y, point.z));
-			if (distance <= nearest) {
-				nearest = distance;
-				paint = int(point.w);
+			if (p_visit((*found)[k])) {
+				return;
 			}
 		}
 	}
+}
+
+static int get_paint(const PackedVector4Array &p_paint, const HashMap<Vector3i, LocalVector<uint32_t>> &p_cells, float p_reach, const Vector3 &p_position) {
+	int paint = BoneClothSimulator3D::MESH_PAINT_NONE;
+	float nearest = p_reach;
+	visit_near_cells(p_cells, p_reach, p_position, [&](uint32_t p_index) {
+		const Vector4 &point = p_paint[p_index];
+		const float distance = p_position.distance_to(Vector3(point.x, point.y, point.z));
+		if (distance <= nearest) {
+			nearest = distance;
+			paint = int(point.w);
+		}
+		return false;
+	});
 	return paint;
 }
 
-static void copy_instance_values(const MeshInstance3D *p_from, MeshInstance3D *p_to, const LocalVector<int> &p_surfaces) {
+static LocalVector<int> get_unmapped(uint32_t p_count) {
+	LocalVector<int> remap;
+	remap.resize(p_count);
+	for (int &index : remap) {
+		index = -1;
+	}
+	return remap;
+}
+
+static void copy_instance_values(const MeshInstance3D *p_from, MeshInstance3D *p_to) {
 	HashSet<String> names;
 	for (const char *class_name : { "VisualInstance3D", "GeometryInstance3D" }) {
 		const TypedArray<Dictionary> list = ClassDBSingleton::get_singleton()->class_get_property_list(class_name, true);
@@ -147,9 +170,7 @@ static void copy_instance_values(const MeshInstance3D *p_from, MeshInstance3D *p
 		}
 		if (name.begins_with("surface_material_override/")) {
 			const int surface = name.get_slicec('/', 1).to_int();
-			if (surface < int(p_surfaces.size()) && p_surfaces[surface] >= 0) {
-				p_to->set_surface_override_material(p_surfaces[surface], p_from->get_surface_override_material(surface));
-			}
+			p_to->set_surface_override_material(surface, p_from->get_surface_override_material(surface));
 		} else if (names.has(name) || name.begins_with("instance_shader_parameters/")) {
 			p_to->set(name, p_from->get(name));
 		}
@@ -246,6 +267,16 @@ static void map_vertex(const Vector3 &p_position, const LocalVector<Vector3> &p_
 	}
 }
 
+uint32_t BoneClothSimulator3D::MeshPoints::take(const MeshPoints &p_from, uint32_t p_point, LocalVector<int> &r_remap) {
+	if (r_remap[p_point] < 0) {
+		r_remap[p_point] = int(positions.size());
+		positions.push_back(p_from.positions[p_point]);
+		fixed.push_back(p_from.fixed[p_point]);
+		weights.push_back(p_from.weights[p_point]);
+	}
+	return uint32_t(r_remap[p_point]);
+}
+
 bool BoneClothSimulator3D::_weld_mesh(Skeleton3D *p_skeleton, MeshPoints &r_points, LocalVector<LocalVector<uint32_t>> &r_to_points) const {
 	const MeshInstance3D *mesh_node = Object::cast_to<MeshInstance3D>(get_node_or_null(mesh_instance));
 	const Ref<ArrayMesh> mesh = mesh_node ? mesh_node->get_mesh() : Ref<ArrayMesh>();
@@ -284,6 +315,7 @@ bool BoneClothSimulator3D::_weld_mesh(Skeleton3D *p_skeleton, MeshPoints &r_poin
 		LocalVector<uint32_t> &to_point = r_to_points[s];
 		to_point.resize(vertices.size());
 		for (int64_t v = 0; v < vertices.size(); v++) {
+			// get_vertex_rest(...).xform()과 수식은 같지만 반올림이 달라서, 바꾸면 용접되는 점과 움직임이 달라진다.
 			Vector3 position;
 			for (int64_t k = 0; k < per_vertex; k++) {
 				const int bind = bones[v * per_vertex + k];
@@ -330,7 +362,7 @@ void BoneClothSimulator3D::_read_paint(const LocalVector<Vector3> &p_positions, 
 	HashMap<Vector3i, LocalVector<uint32_t>> cells;
 	for (int64_t i = 0; i < mesh_paint.size(); i++) {
 		const Vector4 &point = mesh_paint[i];
-		cells[Vector3i((Vector3(point.x, point.y, point.z) / reach).floor())].push_back(uint32_t(i));
+		cells[get_cell(Vector3(point.x, point.y, point.z), reach)].push_back(uint32_t(i));
 	}
 	r_paints.resize(p_positions.size());
 	for (uint32_t p = 0; p < p_positions.size(); p++) {
@@ -352,44 +384,29 @@ bool BoneClothSimulator3D::_read_mesh(Skeleton3D *p_skeleton, MeshPoints &r_poin
 		// 칠하지 않은 점도 움직이는 점의 삼각형에 걸려 프록시에 들어오면 몸에 붙어 있어야 한다.
 		r_points.fixed[p] = paints[p] != MESH_PAINT_MOVE;
 		if (!r_points.fixed[p]) {
-			free_cells[Vector3i((r_points.positions[p] / reach).floor())].push_back(p);
+			free_cells[get_cell(r_points.positions[p], reach)].push_back(p);
 		}
 	}
 	LocalVector<bool> near;
 	near.resize(r_points.positions.size());
 	for (uint32_t p = 0; p < r_points.positions.size(); p++) {
 		near[p] = paints[p] == MESH_PAINT_MOVE;
-		if (paints[p] != MESH_PAINT_FIXED) {
-			continue;
-		}
-		const Vector3i cell = Vector3i((r_points.positions[p] / reach).floor());
-		for (int i = 0; i < 27 && !near[p]; i++) {
-			const LocalVector<uint32_t> *others = free_cells.getptr(cell + Vector3i(i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1));
-			for (uint32_t k = 0; others && k < others->size() && !near[p]; k++) {
-				near[p] = r_points.positions[p].distance_to(r_points.positions[(*others)[k]]) <= reach;
-			}
+		if (paints[p] == MESH_PAINT_FIXED) {
+			visit_near_cells(free_cells, reach, r_points.positions[p], [&](uint32_t p_other) {
+				near[p] = r_points.positions[p].distance_to(r_points.positions[p_other]) <= reach;
+				return near[p];
+			});
 		}
 	}
 
-	LocalVector<int> remap;
-	remap.resize(r_points.positions.size());
-	for (int &index : remap) {
-		index = -1;
-	}
+	LocalVector<int> remap = get_unmapped(r_points.positions.size());
 	MeshPoints kept;
 	for (uint32_t i = 0; i < r_points.indices.size(); i += 3) {
 		if (!near[r_points.indices[i]] && !near[r_points.indices[i + 1]] && !near[r_points.indices[i + 2]]) {
 			continue;
 		}
 		for (int e = 0; e < 3; e++) {
-			const uint32_t point = r_points.indices[i + e];
-			if (remap[point] < 0) {
-				remap[point] = int(kept.positions.size());
-				kept.positions.push_back(r_points.positions[point]);
-				kept.fixed.push_back(r_points.fixed[point]);
-				kept.weights.push_back(r_points.weights[point]);
-			}
-			kept.indices.push_back(uint32_t(remap[point]));
+			kept.indices.push_back(kept.take(r_points, r_points.indices[i + e], remap));
 		}
 	}
 	r_points = kept;
@@ -419,22 +436,10 @@ void BoneClothSimulator3D::_reduce_mesh(MeshPoints &r_points) const {
 	reduced.resize(r_points.indices.size());
 	const size_t count = meshopt_simplify(reduced.ptr(), r_points.indices.ptr(), r_points.indices.size(), &r_points.positions[0].x, r_points.positions.size(), sizeof(Vector3), target, spacing, meshopt_SimplifyErrorAbsolute | meshopt_SimplifyRegularize, nullptr);
 
-	LocalVector<int> remap;
-	remap.resize(r_points.positions.size());
-	for (int &index : remap) {
-		index = -1;
-	}
-
+	LocalVector<int> remap = get_unmapped(r_points.positions.size());
 	MeshPoints compact;
 	for (size_t i = 0; i < count; i++) {
-		const uint32_t point = reduced[i];
-		if (remap[point] < 0) {
-			remap[point] = int(compact.positions.size());
-			compact.positions.push_back(r_points.positions[point]);
-			compact.fixed.push_back(r_points.fixed[point]);
-			compact.weights.push_back(r_points.weights[point]);
-		}
-		compact.indices.push_back(uint32_t(remap[point]));
+		compact.indices.push_back(compact.take(r_points, reduced[i], remap));
 	}
 	r_points = compact;
 }
@@ -515,16 +520,11 @@ void BoneClothSimulator3D::_join_pieces(MeshPoints &r_points) const {
 		start = end;
 	}
 
-	LocalVector<int> remap;
-	remap.resize(count);
+	LocalVector<int> remap = get_unmapped(count);
 	MeshPoints joined;
 	for (uint32_t i = 0; i < count; i++) {
-		remap[i] = -1;
 		if (into[i] == i) {
-			remap[i] = int(joined.positions.size());
-			joined.positions.push_back(r_points.positions[i]);
-			joined.fixed.push_back(r_points.fixed[i]);
-			joined.weights.push_back(r_points.weights[i]);
+			joined.take(r_points, i, remap);
 		}
 	}
 
@@ -627,89 +627,72 @@ void BoneClothSimulator3D::_grow_mesh_tree(const MeshPoints &p_points, const Loc
 	}
 }
 
-void BoneClothSimulator3D::_build_mesh(Skeleton3D *p_skeleton) {
-	_clear_mesh_copy();
-	mesh_chains.clear();
-	links.clear();
-	bend_joints.clear();
-	bends.clear();
-
-	MeshPoints points;
-	LocalVector<LocalVector<bool>> cloth;
-	if (!_read_mesh(p_skeleton, points, cloth)) {
-		return;
-	}
-	_reduce_mesh(points);
-	_join_pieces(points);
-
-	const uint32_t count = points.positions.size();
-	LocalVector<LocalVector<uint32_t>> neighbors;
-	neighbors.resize(count);
-	HashSet<uint64_t> edges;
-	LocalVector<uint64_t> edge_list;
-	for (uint32_t i = 0; i < points.indices.size(); i += 3) {
+static void find_edges(const LocalVector<uint32_t> &p_indices, uint32_t p_count, LocalVector<LocalVector<uint32_t>> &r_neighbors, LocalVector<uint64_t> &r_edges) {
+	r_neighbors.resize(p_count);
+	HashSet<uint64_t> found;
+	for (uint32_t i = 0; i < p_indices.size(); i += 3) {
 		for (int e = 0; e < 3; e++) {
-			const uint32_t a = points.indices[i + e];
-			const uint32_t b = points.indices[i + (e + 1) % 3];
-			if (edges.has(pack_edge(a, b))) {
+			const uint32_t a = p_indices[i + e];
+			const uint32_t b = p_indices[i + (e + 1) % 3];
+			if (found.has(pack_edge(a, b))) {
 				continue;
 			}
-			edges.insert(pack_edge(a, b));
-			edge_list.push_back(pack_edge(a, b));
-			neighbors[a].push_back(b);
-			neighbors[b].push_back(a);
+			found.insert(pack_edge(a, b));
+			r_edges.push_back(pack_edge(a, b));
+			r_neighbors[a].push_back(b);
+			r_neighbors[b].push_back(a);
 		}
 	}
+}
 
-	LocalVector<int> parents;
-	_grow_mesh_tree(points, neighbors, parents);
-
-	LocalVector<LocalVector<uint32_t>> children;
-	children.resize(count);
-	LocalVector<float> tree_length;
-	tree_length.resize(count);
-	LocalVector<uint32_t> heights;
-	heights.resize(count);
+static float measure_tree(const LocalVector<Vector3> &p_positions, const LocalVector<bool> &p_fixed, const LocalVector<int> &p_parents, LocalVector<LocalVector<uint32_t>> &r_children, LocalVector<float> &r_lengths, LocalVector<uint32_t> &r_heights) {
+	const uint32_t count = p_positions.size();
+	r_children.resize(count);
+	r_lengths.resize(count);
+	r_heights.resize(count);
 	for (uint32_t i = 0; i < count; i++) {
-		tree_length[i] = 0.0f;
-		heights[i] = 0;
-		if (parents[i] >= 0) {
-			children[parents[i]].push_back(i);
+		r_lengths[i] = 0.0f;
+		r_heights[i] = 0;
+		if (p_parents[i] >= 0) {
+			r_children[p_parents[i]].push_back(i);
 		}
 	}
 
 	LocalVector<uint32_t> order;
 	for (uint32_t i = 0; i < count; i++) {
-		if (points.fixed[i]) {
+		if (p_fixed[i]) {
 			order.push_back(i);
 		}
 	}
 	for (uint32_t i = 0; i < order.size(); i++) {
-		for (const uint32_t child : children[order[i]]) {
-			tree_length[child] = tree_length[order[i]] + points.positions[child].distance_to(points.positions[order[i]]);
+		for (const uint32_t child : r_children[order[i]]) {
+			r_lengths[child] = r_lengths[order[i]] + p_positions[child].distance_to(p_positions[order[i]]);
 			order.push_back(child);
 		}
 	}
 	float longest = 0.0f;
 	for (int64_t i = int64_t(order.size()) - 1; i >= 0; i--) {
 		const uint32_t point = order[i];
-		longest = MAX(longest, tree_length[point]);
-		if (parents[point] >= 0) {
-			heights[parents[point]] = MAX(heights[parents[point]], heights[point] + 1);
+		longest = MAX(longest, r_lengths[point]);
+		if (p_parents[point] >= 0) {
+			r_heights[p_parents[point]] = MAX(r_heights[p_parents[point]], r_heights[point] + 1);
 		}
 	}
+	return longest;
+}
 
-	LocalVector<int> refs;
-	refs.resize(count);
-	for (int &ref : refs) {
-		ref = -1;
-	}
-	LocalVector<JointRef> joint_refs;
+void BoneClothSimulator3D::_build_mesh_chains(const MeshPoints &p_points, const LocalVector<int> &p_parents, LocalVector<int> &r_refs, LocalVector<JointRef> &r_joint_refs) {
+	const uint32_t count = p_points.positions.size();
+	LocalVector<LocalVector<uint32_t>> children;
+	LocalVector<float> tree_length;
+	LocalVector<uint32_t> heights;
+	const float longest = measure_tree(p_points.positions, p_points.fixed, p_parents, children, tree_length, heights);
 
+	r_refs = get_unmapped(count);
 	const auto add_joint = [&](Chain &r_chain, uint32_t p_point) {
 		Joint joint;
-		joint.bone = refs[p_point];
-		joint.rest_location = points.positions[p_point];
+		joint.mesh_point = r_refs[p_point];
+		joint.rest_location = p_points.positions[p_point];
 		joint.display_location = joint.rest_location;
 		joint.length_rate = longest > 0.0f ? tree_length[p_point] / longest : 0.0f;
 		r_chain.joints.push_back(joint);
@@ -723,7 +706,7 @@ void BoneClothSimulator3D::_build_mesh(Skeleton3D *p_skeleton) {
 	};
 	LocalVector<Start> starts;
 	for (uint32_t i = 0; i < count; i++) {
-		if (points.fixed[i]) {
+		if (p_points.fixed[i]) {
 			starts.push_back({ i, i, -1, 0 });
 		}
 	}
@@ -741,8 +724,8 @@ void BoneClothSimulator3D::_build_mesh(Skeleton3D *p_skeleton) {
 
 		uint32_t point = start.first;
 		while (true) {
-			refs[point] = int(joint_refs.size());
-			joint_refs.push_back({ c, mesh_chains[c].joints.size() });
+			r_refs[point] = int(r_joint_refs.size());
+			r_joint_refs.push_back({ c, mesh_chains[c].joints.size() });
 			add_joint(mesh_chains[c], point);
 			if (children[point].is_empty()) {
 				break;
@@ -762,27 +745,29 @@ void BoneClothSimulator3D::_build_mesh(Skeleton3D *p_skeleton) {
 			point = next;
 		}
 	}
+}
 
-	for (const uint64_t edge : edge_list) {
+void BoneClothSimulator3D::_build_mesh_links(const MeshPoints &p_points, const LocalVector<int> &p_parents, const LocalVector<uint64_t> &p_edges, const LocalVector<int> &p_refs, const LocalVector<JointRef> &p_joint_refs) {
+	for (const uint64_t edge : p_edges) {
 		const uint32_t a = uint32_t(edge >> 32);
 		const uint32_t b = uint32_t(edge & 0xffffffffu);
-		if (refs[a] < 0 || refs[b] < 0 || (points.fixed[a] && points.fixed[b]) || parents[a] == int(b) || parents[b] == int(a)) {
+		if (p_refs[a] < 0 || p_refs[b] < 0 || (p_points.fixed[a] && p_points.fixed[b]) || p_parents[a] == int(b) || p_parents[b] == int(a)) {
 			continue;
 		}
 
 		Link link;
-		link.a = joint_refs[refs[a]];
-		link.b = joint_refs[refs[b]];
-		link.length = points.positions[a].distance_to(points.positions[b]);
+		link.a = p_joint_refs[p_refs[a]];
+		link.b = p_joint_refs[p_refs[b]];
+		link.length = p_points.positions[a].distance_to(p_points.positions[b]);
 		links.push_back(link);
 	}
 
-	bend_joints = joint_refs;
+	bend_joints = p_joint_refs;
 	LocalVector<Vector3i> triangles;
-	for (uint32_t i = 0; i < points.indices.size(); i += 3) {
-		const int a = refs[points.indices[i]];
-		const int b = refs[points.indices[i + 1]];
-		const int c = refs[points.indices[i + 2]];
+	for (uint32_t i = 0; i < p_points.indices.size(); i += 3) {
+		const int a = p_refs[p_points.indices[i]];
+		const int b = p_refs[p_points.indices[i + 1]];
+		const int c = p_refs[p_points.indices[i + 2]];
 		if (a >= 0 && b >= 0 && c >= 0) {
 			int sorted[3] = { a, b, c };
 			std::sort(sorted, sorted + 3);
@@ -790,24 +775,26 @@ void BoneClothSimulator3D::_build_mesh(Skeleton3D *p_skeleton) {
 		}
 	}
 	_add_bends(triangles);
+}
 
-	const uint32_t reached = joint_refs.size();
-	mesh_point_joints = joint_refs;
+void BoneClothSimulator3D::_build_mesh_points(Skeleton3D *p_skeleton, const MeshPoints &p_points, const LocalVector<uint64_t> &p_edges, const LocalVector<int> &p_refs, const LocalVector<JointRef> &p_joint_refs, const LocalVector<LocalVector<bool>> &p_cloth) {
+	const uint32_t reached = p_joint_refs.size();
+	mesh_copy.point_joints = p_joint_refs;
 	mesh_point_weights.resize(reached);
 	mesh_poses.resize(reached);
 	LocalVector<Vector3> rests;
 	rests.resize(reached);
-	for (uint32_t i = 0; i < count; i++) {
-		if (refs[i] >= 0) {
-			mesh_point_weights[refs[i]] = points.weights[i];
-			rests[refs[i]] = points.positions[i];
+	for (uint32_t i = 0; i < p_points.positions.size(); i++) {
+		if (p_refs[i] >= 0) {
+			mesh_point_weights[p_refs[i]] = p_points.weights[i];
+			rests[p_refs[i]] = p_points.positions[i];
 		}
 	}
 
 	mesh_triangles.clear();
 	mesh_triangle_rests.clear();
-	for (uint32_t i = 0; i < points.indices.size(); i += 3) {
-		const Vector3i triangle(refs[points.indices[i]], refs[points.indices[i + 1]], refs[points.indices[i + 2]]);
+	for (uint32_t i = 0; i < p_points.indices.size(); i += 3) {
+		const Vector3i triangle(p_refs[p_points.indices[i]], p_refs[p_points.indices[i + 1]], p_refs[p_points.indices[i + 2]]);
 		if (triangle.x < 0 || triangle.y < 0 || triangle.z < 0) {
 			continue;
 		}
@@ -832,9 +819,9 @@ void BoneClothSimulator3D::_build_mesh(Skeleton3D *p_skeleton) {
 	point_neighbors.resize(reached);
 	float edge_sum = 0.0f;
 	uint32_t edge_count = 0;
-	for (const uint64_t edge : edge_list) {
-		const int a = refs[uint32_t(edge >> 32)];
-		const int b = refs[uint32_t(edge & 0xffffffffu)];
+	for (const uint64_t edge : p_edges) {
+		const int a = p_refs[uint32_t(edge >> 32)];
+		const int b = p_refs[uint32_t(edge & 0xffffffffu)];
 		if (a >= 0 && b >= 0) {
 			point_neighbors[a].push_back(uint32_t(b));
 			point_neighbors[b].push_back(uint32_t(a));
@@ -843,8 +830,36 @@ void BoneClothSimulator3D::_build_mesh(Skeleton3D *p_skeleton) {
 		}
 	}
 	if (edge_count > 0) {
-		_make_mesh_copy(p_skeleton, rests, point_neighbors, edge_sum / float(edge_count) * MAPPING_REACH, cloth);
+		_make_mesh_copy(p_skeleton, rests, point_neighbors, edge_sum / float(edge_count) * MAPPING_REACH, p_cloth);
 	}
+}
+
+void BoneClothSimulator3D::_build_mesh(Skeleton3D *p_skeleton) {
+	_clear_mesh_copy();
+	mesh_chains.clear();
+	links.clear();
+	bend_joints.clear();
+	bends.clear();
+
+	MeshPoints points;
+	LocalVector<LocalVector<bool>> cloth;
+	if (!_read_mesh(p_skeleton, points, cloth)) {
+		return;
+	}
+	_reduce_mesh(points);
+	_join_pieces(points);
+
+	LocalVector<LocalVector<uint32_t>> neighbors;
+	LocalVector<uint64_t> edges;
+	find_edges(points.indices, points.positions.size(), neighbors, edges);
+	LocalVector<int> parents;
+	_grow_mesh_tree(points, neighbors, parents);
+
+	LocalVector<int> refs;
+	LocalVector<JointRef> joint_refs;
+	_build_mesh_chains(points, parents, refs, joint_refs);
+	_build_mesh_links(points, parents, edges, refs, joint_refs);
+	_build_mesh_points(p_skeleton, points, edges, refs, joint_refs, cloth);
 }
 
 void BoneClothSimulator3D::_make_mesh_copy(Skeleton3D *p_skeleton, const LocalVector<Vector3> &p_rests, const LocalVector<LocalVector<uint32_t>> &p_neighbors, float p_weight_length, const LocalVector<LocalVector<bool>> &p_cloth) {
@@ -869,9 +884,7 @@ void BoneClothSimulator3D::_make_mesh_copy(Skeleton3D *p_skeleton, const LocalVe
 	for (int &follow : follows) {
 		follow = -1;
 	}
-	LocalVector<int> copy_surfaces;
 	for (int s = 0; s < mesh->get_surface_count(); s++) {
-		copy_surfaces.push_back(s);
 		Array arrays = mesh->surface_get_arrays(s);
 		PackedVector3Array vertices = arrays[Mesh::ARRAY_VERTEX];
 		PackedVector3Array normals = arrays[Mesh::ARRAY_NORMAL];
@@ -976,12 +989,11 @@ void BoneClothSimulator3D::_make_mesh_copy(Skeleton3D *p_skeleton, const LocalVe
 		copy_skeleton->set_bone_pose_position(i, p_rests[i]);
 		skin->add_bind(i, Transform3D(Basis(), -p_rests[i]));
 	}
-	mesh_follow_bones.clear();
 	for (const int bind : follow_binds) {
 		const int bone = copy_skeleton->get_bone_count();
 		copy_skeleton->add_bone(p_skeleton->get_bone_name(bind_bones[bind]));
 		skin->add_bind(bone, original_skin->get_bind_pose(bind));
-		mesh_follow_bones.push_back(bind_bones[bind]);
+		mesh_copy.follow_bones.push_back(bind_bones[bind]);
 	}
 
 	MeshInstance3D *copy = memnew(MeshInstance3D);
@@ -989,20 +1001,19 @@ void BoneClothSimulator3D::_make_mesh_copy(Skeleton3D *p_skeleton, const LocalVe
 	copy->set_mesh(copy_mesh);
 	copy->set_skin(skin);
 	copy->set_skeleton_path(NodePath(".."));
-	copy_instance_values(original, copy, copy_surfaces);
+	copy_instance_values(original, copy);
 	copy_skeleton->add_child(copy);
 
-	mesh_instance_parameters.clear();
 	const TypedArray<Dictionary> parameters = RenderingServer::get_singleton()->instance_geometry_get_shader_parameter_list(original->get_instance());
 	for (int64_t i = 0; i < parameters.size(); i++) {
-		mesh_instance_parameters.push_back(Dictionary(parameters[i])["name"]);
+		mesh_copy.instance_parameters.push_back(Dictionary(parameters[i])["name"]);
 	}
 	original->add_child(copy_skeleton, false, Node::INTERNAL_MODE_BACK);
 
-	mesh_original = ObjectID(original->get_instance_id());
-	mesh_copy_skeleton = ObjectID(copy_skeleton->get_instance_id());
-	mesh_copy = ObjectID(copy->get_instance_id());
-	mesh_skeleton = ObjectID(p_skeleton->get_instance_id());
+	mesh_copy.original = ObjectID(original->get_instance_id());
+	mesh_copy.point_skeleton = ObjectID(copy_skeleton->get_instance_id());
+	mesh_copy.mesh = ObjectID(copy->get_instance_id());
+	mesh_copy.skeleton = ObjectID(p_skeleton->get_instance_id());
 	_follow_skeleton();
 	original->connect("visibility_changed", callable_mp(this, &BoneClothSimulator3D::_refresh_mesh_copy));
 	p_skeleton->connect("skeleton_updated", callable_mp(this, &BoneClothSimulator3D::_follow_skeleton));
@@ -1011,19 +1022,19 @@ void BoneClothSimulator3D::_make_mesh_copy(Skeleton3D *p_skeleton, const LocalVe
 }
 
 void BoneClothSimulator3D::_follow_skeleton() {
-	Skeleton3D *skeleton = Object::cast_to<Skeleton3D>(ObjectDB::get_instance(mesh_skeleton));
-	Skeleton3D *copy_skeleton = Object::cast_to<Skeleton3D>(ObjectDB::get_instance(mesh_copy_skeleton));
+	Skeleton3D *skeleton = Object::cast_to<Skeleton3D>(ObjectDB::get_instance(mesh_copy.skeleton));
+	Skeleton3D *copy_skeleton = Object::cast_to<Skeleton3D>(ObjectDB::get_instance(mesh_copy.point_skeleton));
 	if (!skeleton || !copy_skeleton) {
 		return;
 	}
-	const int start = copy_skeleton->get_bone_count() - int(mesh_follow_bones.size());
-	for (uint32_t i = 0; i < mesh_follow_bones.size(); i++) {
-		copy_skeleton->set_bone_pose(start + int(i), skeleton->get_bone_global_pose(mesh_follow_bones[i]));
+	const int start = copy_skeleton->get_bone_count() - int(mesh_copy.follow_bones.size());
+	for (uint32_t i = 0; i < mesh_copy.follow_bones.size(); i++) {
+		copy_skeleton->set_bone_pose(start + int(i), skeleton->get_bone_global_pose(mesh_copy.follow_bones[i]));
 	}
 }
 
 void BoneClothSimulator3D::_clear_mesh_copy() {
-	MeshInstance3D *original = Object::cast_to<MeshInstance3D>(ObjectDB::get_instance(mesh_original));
+	MeshInstance3D *original = Object::cast_to<MeshInstance3D>(ObjectDB::get_instance(mesh_copy.original));
 	if (original) {
 		const Callable refresh = callable_mp(this, &BoneClothSimulator3D::_refresh_mesh_copy);
 		if (original->is_connected("visibility_changed", refresh)) {
@@ -1031,13 +1042,13 @@ void BoneClothSimulator3D::_clear_mesh_copy() {
 		}
 		RenderingServer::get_singleton()->instance_set_visible(original->get_instance(), original->is_visible_in_tree());
 	}
-	Skeleton3D *skeleton = Object::cast_to<Skeleton3D>(ObjectDB::get_instance(mesh_skeleton));
+	Skeleton3D *skeleton = Object::cast_to<Skeleton3D>(ObjectDB::get_instance(mesh_copy.skeleton));
 	const Callable follow = callable_mp(this, &BoneClothSimulator3D::_follow_skeleton);
 	if (skeleton && skeleton->is_connected("skeleton_updated", follow)) {
 		skeleton->disconnect("skeleton_updated", follow);
 	}
 
-	Node *copy_skeleton = Object::cast_to<Node>(ObjectDB::get_instance(mesh_copy_skeleton));
+	Node *copy_skeleton = Object::cast_to<Node>(ObjectDB::get_instance(mesh_copy.point_skeleton));
 	if (copy_skeleton) {
 		if (copy_skeleton->get_parent()) {
 			copy_skeleton->get_parent()->remove_child(copy_skeleton);
@@ -1045,31 +1056,40 @@ void BoneClothSimulator3D::_clear_mesh_copy() {
 		memdelete(copy_skeleton);
 	}
 
-	mesh_original = ObjectID();
-	mesh_copy_skeleton = ObjectID();
-	mesh_copy = ObjectID();
-	mesh_skeleton = ObjectID();
-	mesh_follow_bones.clear();
-	mesh_copy_shown = false;
-	mesh_point_joints.clear();
-	mesh_instance_parameters.clear();
+	mesh_copy = MeshCopy();
 	set_process_internal(false);
 }
 
 void BoneClothSimulator3D::_show_mesh_copy(bool p_shown) {
-	MeshInstance3D *original = Object::cast_to<MeshInstance3D>(ObjectDB::get_instance(mesh_original));
-	MeshInstance3D *copy = Object::cast_to<MeshInstance3D>(ObjectDB::get_instance(mesh_copy));
+	MeshInstance3D *original = Object::cast_to<MeshInstance3D>(ObjectDB::get_instance(mesh_copy.original));
+	MeshInstance3D *copy = Object::cast_to<MeshInstance3D>(ObjectDB::get_instance(mesh_copy.mesh));
 	if (!original || !copy) {
 		return;
 	}
 
-	mesh_copy_shown = p_shown;
+	mesh_copy.shown = p_shown;
 	copy->set_visible(p_shown);
 	RenderingServer::get_singleton()->instance_set_visible(original->get_instance(), original->is_visible_in_tree() && !p_shown);
 }
 
 void BoneClothSimulator3D::_refresh_mesh_copy() {
-	_show_mesh_copy(mesh_copy_shown);
+	_show_mesh_copy(mesh_copy.shown);
+}
+
+Transform3D BoneClothSimulator3D::_get_point_skin(const MeshWeights &p_weights, const LocalVector<Transform3D> &p_skins) {
+	Transform3D sum;
+	sum.basis = Basis(Vector3(), Vector3(), Vector3());
+	bool found = false;
+	for (int k = 0; k < 4; k++) {
+		const int bone = p_weights.bones[k];
+		if (bone < 0 || bone >= int(p_skins.size()) || p_weights.weights[k] <= 0.0f) {
+			continue;
+		}
+		sum.basis += p_skins[bone].basis * p_weights.weights[k];
+		sum.origin += p_skins[bone].origin * p_weights.weights[k];
+		found = true;
+	}
+	return found ? sum : Transform3D();
 }
 
 void BoneClothSimulator3D::_read_mesh_pose(Skeleton3D *p_skeleton) {
@@ -1077,22 +1097,14 @@ void BoneClothSimulator3D::_read_mesh_pose(Skeleton3D *p_skeleton) {
 		mesh_skins[bone] = p_skeleton->get_bone_global_pose(bone) * p_skeleton->get_bone_global_rest(bone).affine_inverse();
 	}
 
-	for (uint32_t i = 0; i < mesh_point_joints.size(); i++) {
-		const MeshWeights &weights = mesh_point_weights[i];
-		Transform3D skin;
-		skin.basis = Basis(Vector3(), Vector3(), Vector3());
-		for (int k = 0; k < 4; k++) {
-			if (weights.bones[k] >= 0) {
-				skin.basis += mesh_skins[weights.bones[k]].basis * weights.weights[k];
-				skin.origin += mesh_skins[weights.bones[k]].origin * weights.weights[k];
-			}
-		}
-		mesh_poses[i] = Transform3D(skin.basis.orthonormalized(), skin.xform(_get_joint(mesh_point_joints[i]).rest_location));
+	for (uint32_t i = 0; i < mesh_copy.point_joints.size(); i++) {
+		const Transform3D skin = _get_point_skin(mesh_point_weights[i], mesh_skins);
+		mesh_poses[i] = Transform3D(skin.basis.orthonormalized(), skin.xform(_get_joint(mesh_copy.point_joints[i]).rest_location));
 	}
 
 	for (Chain &chain : mesh_chains) {
 		for (Joint &joint : chain.joints) {
-			const Transform3D &pose = mesh_poses[joint.bone];
+			const Transform3D &pose = mesh_poses[joint.mesh_point];
 			joint.current_pose_location = pose.origin;
 			joint.animated_location = pose.origin;
 			joint.pose_basis = pose.basis;
@@ -1102,18 +1114,18 @@ void BoneClothSimulator3D::_read_mesh_pose(Skeleton3D *p_skeleton) {
 }
 
 void BoneClothSimulator3D::_write_mesh(float p_weight) {
-	Skeleton3D *copy_skeleton = Object::cast_to<Skeleton3D>(ObjectDB::get_instance(mesh_copy_skeleton));
+	Skeleton3D *copy_skeleton = Object::cast_to<Skeleton3D>(ObjectDB::get_instance(mesh_copy.point_skeleton));
 	if (!copy_skeleton) {
 		return;
 	}
 
-	const uint32_t count = mesh_point_joints.size();
-	LocalVector<Vector3> positions;
-	LocalVector<Quaternion> turns;
+	const uint32_t count = mesh_copy.point_joints.size();
+	LocalVector<Vector3> &positions = mesh_copy.positions;
+	LocalVector<Quaternion> &turns = mesh_copy.turns;
 	positions.resize(count);
 	turns.resize(count);
 	for (uint32_t i = 0; i < count; i++) {
-		positions[i] = _get_joint(mesh_point_joints[i]).display_location;
+		positions[i] = _get_joint(mesh_copy.point_joints[i]).display_location;
 		turns[i] = Quaternion(0, 0, 0, 0);
 	}
 
@@ -1138,10 +1150,10 @@ void BoneClothSimulator3D::_write_mesh(float p_weight) {
 		copy_skeleton->set_bone_pose_rotation(i, pose.basis.get_rotation_quaternion());
 	}
 
-	MeshInstance3D *original = Object::cast_to<MeshInstance3D>(ObjectDB::get_instance(mesh_original));
-	MeshInstance3D *copy = Object::cast_to<MeshInstance3D>(ObjectDB::get_instance(mesh_copy));
+	MeshInstance3D *original = Object::cast_to<MeshInstance3D>(ObjectDB::get_instance(mesh_copy.original));
+	MeshInstance3D *copy = Object::cast_to<MeshInstance3D>(ObjectDB::get_instance(mesh_copy.mesh));
 	if (!original || !copy) {
 		return;
 	}
-	follow_original(original, copy, mesh_instance_parameters);
+	follow_original(original, copy, mesh_copy.instance_parameters);
 }

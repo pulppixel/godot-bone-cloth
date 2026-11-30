@@ -74,6 +74,7 @@ public:
 private:
 	struct Joint {
 		int bone = -1;
+		int mesh_point = -1;
 		Vector3 location;
 		Vector3 prev_location;
 
@@ -178,6 +179,21 @@ private:
 		LocalVector<bool> fixed;
 		LocalVector<MeshWeights> weights;
 		LocalVector<uint32_t> indices;
+
+		uint32_t take(const MeshPoints &p_from, uint32_t p_point, LocalVector<int> &r_remap);
+	};
+
+	struct MeshCopy {
+		ObjectID original;
+		ObjectID skeleton;
+		ObjectID point_skeleton;
+		ObjectID mesh;
+		LocalVector<int> follow_bones;
+		LocalVector<StringName> instance_parameters;
+		LocalVector<JointRef> point_joints;
+		bool shown = false;
+		LocalVector<Vector3> positions;
+		LocalVector<Quaternion> turns;
 	};
 
 	static constexpr float BEND_VOLUME_SCALE = 1000.0f;
@@ -312,25 +328,18 @@ private:
 	float units_per_meter = 1.0f;
 
 	NodePath mesh_instance;
-	// NodePath::is_empty()는 엔진을 거쳐 불려서, 관절마다 도는 루프는 이 값으로 모드를 본다.
+	// NodePath::is_empty()는 엔진을 거쳐 불려서, 모드는 이 값으로 본다.
 	bool mesh_mode = false;
 	float mesh_point_spacing = 0.05f;
 	PackedVector4Array mesh_paint;
 	float mesh_paint_spacing = 0.0f;
-	LocalVector<JointRef> mesh_point_joints;
 	LocalVector<MeshWeights> mesh_point_weights;
 	LocalVector<Vector3i> mesh_triangles;
 	LocalVector<Quaternion> mesh_triangle_rests;
 	LocalVector<int> mesh_skin_bones;
 	LocalVector<Transform3D> mesh_skins;
 	LocalVector<Transform3D> mesh_poses;
-	LocalVector<StringName> mesh_instance_parameters;
-	ObjectID mesh_original;
-	ObjectID mesh_copy_skeleton;
-	ObjectID mesh_copy;
-	ObjectID mesh_skeleton;
-	LocalVector<int> mesh_follow_bones;
-	bool mesh_copy_shown = false;
+	MeshCopy mesh_copy;
 
 	LocalVector<Link> links;
 	LocalVector<JointRef> bend_joints;
@@ -381,12 +390,16 @@ private:
 	void _reduce_mesh(MeshPoints &r_points) const;
 	void _join_pieces(MeshPoints &r_points) const;
 	void _grow_mesh_tree(const MeshPoints &p_points, const LocalVector<LocalVector<uint32_t>> &p_neighbors, LocalVector<int> &r_parents) const;
+	void _build_mesh_chains(const MeshPoints &p_points, const LocalVector<int> &p_parents, LocalVector<int> &r_refs, LocalVector<JointRef> &r_joint_refs);
+	void _build_mesh_links(const MeshPoints &p_points, const LocalVector<int> &p_parents, const LocalVector<uint64_t> &p_edges, const LocalVector<int> &p_refs, const LocalVector<JointRef> &p_joint_refs);
+	void _build_mesh_points(Skeleton3D *p_skeleton, const MeshPoints &p_points, const LocalVector<uint64_t> &p_edges, const LocalVector<int> &p_refs, const LocalVector<JointRef> &p_joint_refs, const LocalVector<LocalVector<bool>> &p_cloth);
 	void _build_mesh(Skeleton3D *p_skeleton);
 	void _make_mesh_copy(Skeleton3D *p_skeleton, const LocalVector<Vector3> &p_rests, const LocalVector<LocalVector<uint32_t>> &p_neighbors, float p_weight_length, const LocalVector<LocalVector<bool>> &p_cloth);
 	void _follow_skeleton();
 	void _clear_mesh_copy();
 	void _show_mesh_copy(bool p_shown);
 	void _refresh_mesh_copy();
+	static Transform3D _get_point_skin(const MeshWeights &p_weights, const LocalVector<Transform3D> &p_skins);
 	void _read_mesh_pose(Skeleton3D *p_skeleton);
 	void _write_mesh(float p_weight);
 	void _build_sync(Skeleton3D *p_skeleton);

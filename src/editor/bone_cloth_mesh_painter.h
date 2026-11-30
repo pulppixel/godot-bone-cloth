@@ -63,6 +63,8 @@ protected:
 	static void _bind_methods();
 
 public:
+	static constexpr Color BRUSH_COLOR = Color(1.0f, 0.9f, 0.2f);
+
 	void set_simulator(BoneClothSimulator3D *p_simulator);
 	bool is_painting(const BoneClothSimulator3D *p_simulator) const;
 	bool is_through() const;

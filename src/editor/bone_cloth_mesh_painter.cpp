@@ -30,7 +30,6 @@ static constexpr int BRUSH_STEPS = 32;
 static const Color MOVE_COLOR(0.2f, 0.9f, 0.2f);
 static const Color FIXED_COLOR(0.9f, 0.2f, 0.2f);
 static const Color NONE_COLOR(0.5f, 0.5f, 0.5f);
-static const Color BRUSH_COLOR(1.0f, 0.9f, 0.2f);
 
 void BoneClothMeshPainter::_bind_methods() {
 }
@@ -119,7 +118,7 @@ void BoneClothMeshPainter::set_simulator(BoneClothSimulator3D *p_simulator) {
 
 void BoneClothMeshPainter::_on_simulator_changed() {
 	const BoneClothSimulator3D *simulator = _get_simulator();
-	const bool shown = simulator && !simulator->get_mesh_instance().is_empty();
+	const bool shown = simulator && simulator->mesh_mode;
 	if (!shown) {
 		for (Button *button : tool_buttons) {
 			button->set_pressed(false);
@@ -221,21 +220,9 @@ void BoneClothMeshPainter::_pose_points(Skeleton3D *p_skeleton) {
 	posed_positions.resize(points.positions.size());
 	posed_normals.resize(points.positions.size());
 	for (uint32_t p = 0; p < points.positions.size(); p++) {
-		const BoneClothSimulator3D::MeshWeights &weights = points.weights[p];
-		Vector3 position;
-		Vector3 normal;
-		float total = 0.0f;
-		for (int k = 0; k < 4; k++) {
-			const int bone = weights.bones[k];
-			if (bone < 0 || bone >= int(skins.size()) || weights.weights[k] <= 0.0f) {
-				continue;
-			}
-			position += skins[bone].xform(points.positions[p]) * weights.weights[k];
-			normal += skins[bone].basis.xform(normals[p]) * weights.weights[k];
-			total += weights.weights[k];
-		}
-		posed_positions[p] = total > 0.0f ? position : points.positions[p];
-		posed_normals[p] = total > 0.0f ? normal.normalized() : normals[p];
+		const Transform3D skin = BoneClothSimulator3D::_get_point_skin(points.weights[p], skins);
+		posed_positions[p] = skin.xform(points.positions[p]);
+		posed_normals[p] = skin.basis.xform(normals[p]).normalized();
 	}
 }
 

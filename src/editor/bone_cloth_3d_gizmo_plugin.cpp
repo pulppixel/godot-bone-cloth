@@ -415,7 +415,7 @@ BoneClothSimulator3DGizmoPlugin::BoneClothSimulator3DGizmoPlugin() {
 	create_material("joint", settings->get_setting("editors/3d_gizmos/gizmo_colors/spring_bone_joint"), false, true);
 	create_material("max_distance", settings->get_setting("editors/3d_gizmos/gizmo_colors/joint"), false, true);
 	create_material("backstop", settings->get_setting("editors/3d_gizmos/gizmo_colors/occluder"), false, true);
-	create_material("brush", Color(1.0f, 0.9f, 0.2f), false, true);
+	create_material("brush", BoneClothMeshPainter::BRUSH_COLOR, false, true);
 
 	static constexpr const char *POINT_SHADER = R"(
 uniform sampler2D texture_albedo : source_color;

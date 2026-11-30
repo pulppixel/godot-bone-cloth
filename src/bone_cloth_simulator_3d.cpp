@@ -223,7 +223,7 @@ void BoneClothSimulator3D::_notification(int p_what) {
 			if (Engine::get_singleton()->is_editor_hint()) {
 				set_notify_transform(true);
 			}
-			if (!mesh_instance.is_empty()) {
+			if (mesh_mode) {
 				joints_dirty = true;
 			}
 		} break;
@@ -231,7 +231,7 @@ void BoneClothSimulator3D::_notification(int p_what) {
 			_clear_mesh_copy();
 		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {
-			if (!is_active() && mesh_copy_shown) {
+			if (!is_active() && mesh_copy.shown) {
 				_show_mesh_copy(false);
 				needs_reset = true;
 			}
@@ -401,7 +401,7 @@ void BoneClothSimulator3D::_get_property_list(List<PropertyInfo> *p_list) const 
 		p_list->push_back(PropertyInfo(Variant::FLOAT, path + "falloff_amount", PROPERTY_HINT_RANGE, "0,1,0.001", falloff_usage));
 	}
 
-	const uint32_t shown = mesh_instance.is_empty() ? PROPERTY_USAGE_DEFAULT : PROPERTY_USAGE_STORAGE;
+	const uint32_t shown = mesh_mode ? PROPERTY_USAGE_STORAGE : PROPERTY_USAGE_DEFAULT;
 	for (uint32_t i = 0; i < bone_chains.size(); i++) {
 		String path = "chains/" + itos(i) + "/";
 		p_list->push_back(PropertyInfo(Variant::STRING, path + "root_bone_name", hint, bone_names, shown));
@@ -433,7 +433,7 @@ void BoneClothSimulator3D::_get_property_list(List<PropertyInfo> *p_list) const 
 }
 
 void BoneClothSimulator3D::_validate_property(PropertyInfo &p_property) const {
-	if (!mesh_instance.is_empty() && p_property.name == StringName("chain_count")) {
+	if (mesh_mode && p_property.name == StringName("chain_count")) {
 		p_property.usage = PROPERTY_USAGE_STORAGE;
 	}
 
@@ -940,7 +940,7 @@ static bool is_on_bone_path(const Skeleton3D *p_skeleton, int p_root, int p_end,
 
 PackedStringArray BoneClothSimulator3D::_get_configuration_warnings() const {
 	PackedStringArray warnings;
-	if (bone_chains.is_empty() && mesh_instance.is_empty()) {
+	if (bone_chains.is_empty() && !mesh_mode) {
 		warnings.push_back("No chains. Add a chain under Chains and pick its root bone and end bone.");
 	}
 
@@ -962,7 +962,7 @@ PackedStringArray BoneClothSimulator3D::_get_configuration_warnings() const {
 		warnings.push_back(vformat("Anchor '%s' is not a Node3D.", anchor));
 	}
 
-	if (!mesh_instance.is_empty() && is_inside_tree()) {
+	if (mesh_mode && is_inside_tree()) {
 		const MeshInstance3D *mesh_node = Object::cast_to<MeshInstance3D>(get_node_or_null(mesh_instance));
 		if (!mesh_node || mesh_node->get_mesh().is_null() || mesh_node->get_skin().is_null()) {
 			warnings.push_back(vformat("Mesh '%s' is not a MeshInstance3D with a mesh and a skin.", mesh_instance));
@@ -980,7 +980,7 @@ PackedStringArray BoneClothSimulator3D::_get_configuration_warnings() const {
 		warnings.push_back(vformat("Backstop bone '%s' is not in the skeleton.", backstop_bone_name));
 	}
 
-	for (uint32_t c = 0; c < bone_chains.size() && mesh_instance.is_empty(); c++) {
+	for (uint32_t c = 0; c < bone_chains.size() && !mesh_mode; c++) {
 		const Chain &chain = bone_chains[c];
 		PackedStringArray problems;
 		if (skeleton) {
@@ -1102,7 +1102,7 @@ void BoneClothSimulator3D::_process_modification_with_delta(double p_delta) {
 
 	_rebuild_if_changed(skeleton);
 	const bool culling = !_update_culling(skeleton);
-	if (!mesh_instance.is_empty() && mesh_copy_shown == culling) {
+	if (mesh_mode && mesh_copy.shown == culling) {
 		_show_mesh_copy(!culling);
 	}
 	if (culling) {

@@ -453,13 +453,13 @@
 			The most simulation steps one frame may run, from [code]1[/code] up. A slow frame runs this many and drops the rest of its time, so one hitch does not slow the next frames. Lower it to cap the cost.
 		</member>
 		<member name="mesh_instance" type="NodePath" setter="set_mesh_instance" getter="get_mesh_instance" default="NodePath(&quot;&quot;)">
-			A skinned [MeshInstance3D] to sway as cloth, such as a skirt skinned to the legs with no bones along it. The node simulates points spread over its surface and draws the mesh from them in place of the original, whose blend shapes and instance shader parameters it keeps following. An empty path sways the chains instead.
+			A skinned [MeshInstance3D] to sway as cloth, such as a skirt with no bones of its own. Paint it in the 3D toolbar to choose the part that sways. An empty path sways the chains instead.
 		</member>
 		<member name="mesh_paint" type="PackedVector4Array" setter="set_mesh_paint" getter="get_mesh_paint" default="PackedVector4Array()">
-			The painted points of [member mesh_instance]: [code]x[/code], [code]y[/code] and [code]z[/code] place a point on the mesh in the skeleton's rest pose, and [code]w[/code] is its [enum MeshPaint]. Each vertex takes the paint of the nearest point. With nothing painted [constant MESH_PAINT_MOVE], the mesh does not sway. Paint it with Move, Fixed, Erase and Fill in the 3D toolbar while the node is selected.
+			The paint on [member mesh_instance], one [enum MeshPaint] per painted point. Paint it with the tools in the 3D toolbar while the node is selected. With nothing painted [constant MESH_PAINT_MOVE], the mesh does not sway.
 		</member>
 		<member name="mesh_paint_spacing" type="float" setter="set_mesh_paint_spacing" getter="get_mesh_paint_spacing" default="0.0">
-			The [member mesh_point_spacing] that [member mesh_paint] was painted at. A vertex looks for paint within twice the larger of the two, so the paint still reaches every vertex after the spacing is made smaller. The painting tools set it.
+			The [member mesh_point_spacing] that [member mesh_paint] was painted at. It keeps the paint covering the mesh after the spacing is made smaller. The painting tools set it.
 		</member>
 		<member name="mesh_point_spacing" type="float" setter="set_mesh_point_spacing" getter="get_mesh_point_spacing" default="0.05">
 			The distance between the simulated points on the mesh's surface. Smaller values follow folds more closely and cost more. [code]0.05[/code] suits a knee-length skirt.
