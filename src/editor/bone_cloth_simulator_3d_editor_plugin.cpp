@@ -44,17 +44,9 @@ BoneClothSimulator3DMenu::BoneClothSimulator3DMenu() {
 	presets_menu = memnew(PopupMenu);
 	presets_menu->connect("about_to_popup", callable_mp(this, &BoneClothSimulator3DMenu::_on_presets_about_to_popup));
 	presets_menu->connect("id_pressed", callable_mp(this, &BoneClothSimulator3DMenu::_on_preset_pressed));
-	PopupMenu *options = get_popup();
-	options->add_item("Edit Chains...", OPTION_EDIT_CHAINS);
-	options->add_separator();
-	options->add_submenu_node_item("Presets", presets_menu, OPTION_PRESETS);
-	options->add_item("Save Preset...", OPTION_SAVE_PRESET);
-	options->add_separator();
-	for (int i = 0; i < SHOW_COUNT; i++) {
-		options->add_check_item(BONE_CLOTH_SHOW[i].label, OPTION_SHOW + i);
-		options->set_item_checked(options->get_item_index(OPTION_SHOW + i), is_bone_cloth_shown(BoneClothShow(i)));
-	}
-	options->connect("id_pressed", callable_mp(this, &BoneClothSimulator3DMenu::_on_option_pressed));
+	connect("about_to_popup", callable_mp(this, &BoneClothSimulator3DMenu::_fill_options));
+	get_popup()->connect("id_pressed", callable_mp(this, &BoneClothSimulator3DMenu::_on_option_pressed));
+	_fill_options();
 
 	save_dialog = memnew(EditorFileDialog);
 	save_dialog->set_file_mode(FileDialog::FILE_MODE_SAVE_FILE);
@@ -275,6 +267,24 @@ void BoneClothSimulator3DMenu::_on_chains_confirmed() {
 
 void BoneClothSimulator3DMenu::set_simulator(BoneClothSimulator3D *p_simulator) {
 	simulator_id = p_simulator ? p_simulator->get_instance_id() : 0;
+	_fill_options();
+}
+
+void BoneClothSimulator3DMenu::_fill_options() {
+	const BoneClothSimulator3D *simulator = Object::cast_to<BoneClothSimulator3D>(ObjectDB::get_instance(simulator_id));
+	PopupMenu *options = get_popup();
+	options->clear();
+	if (!simulator || simulator->get_mesh_instance().is_empty()) {
+		options->add_item("Edit Chains...", OPTION_EDIT_CHAINS);
+		options->add_separator();
+	}
+	options->add_submenu_node_item("Presets", presets_menu, OPTION_PRESETS);
+	options->add_item("Save Preset...", OPTION_SAVE_PRESET);
+	options->add_separator();
+	for (int i = 0; i < SHOW_COUNT; i++) {
+		options->add_check_item(BONE_CLOTH_SHOW[i].label, OPTION_SHOW + i);
+		options->set_item_checked(options->get_item_index(OPTION_SHOW + i), is_bone_cloth_shown(BoneClothShow(i)));
+	}
 }
 
 void BoneClothSimulator3DMenu::_find_presets(EditorFileSystemDirectory *p_directory) {

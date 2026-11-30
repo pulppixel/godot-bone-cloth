@@ -31,6 +31,7 @@ class BoneClothSimulator3DMenu : public MenuButton {
 	TreeItem *_add_bone_item(Skeleton3D *p_skeleton, int p_bone, TreeItem *p_parent, const PackedInt32Array &p_locked, bool p_covered);
 	void _set_covered(TreeItem *p_first, bool p_covered, bool p_as_saved);
 	void _on_bone_edited();
+	void _fill_options();
 	void _on_chains_confirmed();
 	void _find_presets(EditorFileSystemDirectory *p_directory);
 	void _on_presets_about_to_popup();

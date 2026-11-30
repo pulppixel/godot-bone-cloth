@@ -535,7 +535,7 @@ void BoneClothSimulator3DGizmoPlugin::_redraw(const Ref<EditorNode3DGizmo> &p_gi
 	PackedVector3Array max_distance_lines;
 	PackedVector3Array backstop_lines;
 
-	for (const BoneClothSimulator3D::Chain &chain : simulator->chains) {
+	for (const BoneClothSimulator3D::Chain &chain : simulator->_get_chains()) {
 		for (uint32_t i = 1; i < chain.joints.size(); i++) {
 			const BoneClothSimulator3D::Joint &joint = chain.joints[i];
 			const BoneClothSimulator3D::Joint &parent = chain.joints[i - 1];

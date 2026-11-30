@@ -356,7 +356,7 @@
 			How far the chains swing outward while the character turns, from [code]0.0[/code] to [code]1.0[/code]. A skirt flares in a spin and long hair fans out. [code]0.0[/code] disables it.
 		</member>
 		<member name="chain_count" type="int" setter="set_chain_count" getter="get_chain_count" default="0">
-			The number of chains.
+			The number of chains. While [member mesh_instance] is set, the chains are kept but do not sway.
 		</member>
 		<member name="collision_friction" type="float" setter="set_collision_friction" getter="get_collision_friction" default="0.0">
 			How firmly joints grip a collision they touch, from [code]0.0[/code] to [code]0.5[/code]. A skirt clings to the thighs instead of slipping off them. [code]0.0[/code] disables it.

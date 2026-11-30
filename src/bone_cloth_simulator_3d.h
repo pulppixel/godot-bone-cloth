@@ -229,7 +229,8 @@ private:
 		Vector3 backstop_center;
 	};
 
-	LocalVector<Chain> chains;
+	LocalVector<Chain> bone_chains;
+	LocalVector<Chain> mesh_chains;
 	LinkMode link_mode = LINK_MODE_NONE;
 	float link_stiffness = 0.0f;
 	float link_stretch_limit = 0.0f;
@@ -311,6 +312,8 @@ private:
 	float units_per_meter = 1.0f;
 
 	NodePath mesh_instance;
+	// NodePath::is_empty()는 엔진을 거쳐 불려서, 관절마다 도는 루프는 이 값으로 모드를 본다.
+	bool mesh_mode = false;
 	float mesh_point_spacing = 0.05f;
 	PackedVector4Array mesh_paint;
 	float mesh_paint_spacing = 0.0f;
@@ -360,8 +363,10 @@ private:
 	Vector3 smoothing_velocity;
 	Basis reset_to_skeleton;
 
-	Joint &_get_joint(const JointRef &p_ref) { return chains[p_ref.chain].joints[p_ref.depth]; }
-	const Joint &_get_joint(const JointRef &p_ref) const { return chains[p_ref.chain].joints[p_ref.depth]; }
+	LocalVector<Chain> &_get_chains() { return mesh_mode ? mesh_chains : bone_chains; }
+	const LocalVector<Chain> &_get_chains() const { return mesh_mode ? mesh_chains : bone_chains; }
+	Joint &_get_joint(const JointRef &p_ref) { return _get_chains()[p_ref.chain].joints[p_ref.depth]; }
+	const Joint &_get_joint(const JointRef &p_ref) const { return _get_chains()[p_ref.chain].joints[p_ref.depth]; }
 	float _get_units_per_meter(const Skeleton3D *p_skeleton) const;
 	bool _build_joints(Skeleton3D *p_skeleton, Chain &p_chain);
 	void _build_branches();

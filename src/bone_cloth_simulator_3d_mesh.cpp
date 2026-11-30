@@ -629,7 +629,7 @@ void BoneClothSimulator3D::_grow_mesh_tree(const MeshPoints &p_points, const Loc
 
 void BoneClothSimulator3D::_build_mesh(Skeleton3D *p_skeleton) {
 	_clear_mesh_copy();
-	chains.clear();
+	mesh_chains.clear();
 	links.clear();
 	bend_joints.clear();
 	bends.clear();
@@ -730,20 +730,20 @@ void BoneClothSimulator3D::_build_mesh(Skeleton3D *p_skeleton) {
 
 	for (uint32_t s = 0; s < starts.size(); s++) {
 		const Start start = starts[s];
-		const uint32_t c = chains.size();
-		chains.push_back(Chain());
-		chains[c].parent_chain = start.parent_chain;
-		chains[c].parent_joint = start.parent_joint;
+		const uint32_t c = mesh_chains.size();
+		mesh_chains.push_back(Chain());
+		mesh_chains[c].parent_chain = start.parent_chain;
+		mesh_chains[c].parent_joint = start.parent_joint;
 		if (start.parent_chain >= 0) {
-			add_joint(chains[c], start.point);
-			chains[start.parent_chain].joints[start.parent_joint].branched = true;
+			add_joint(mesh_chains[c], start.point);
+			mesh_chains[start.parent_chain].joints[start.parent_joint].branched = true;
 		}
 
 		uint32_t point = start.first;
 		while (true) {
 			refs[point] = int(joint_refs.size());
-			joint_refs.push_back({ c, chains[c].joints.size() });
-			add_joint(chains[c], point);
+			joint_refs.push_back({ c, mesh_chains[c].joints.size() });
+			add_joint(mesh_chains[c], point);
 			if (children[point].is_empty()) {
 				break;
 			}
@@ -756,7 +756,7 @@ void BoneClothSimulator3D::_build_mesh(Skeleton3D *p_skeleton) {
 			}
 			for (const uint32_t child : children[point]) {
 				if (child != next) {
-					starts.push_back({ point, child, int(c), chains[c].joints.size() - 1 });
+					starts.push_back({ point, child, int(c), mesh_chains[c].joints.size() - 1 });
 				}
 			}
 			point = next;
@@ -1090,7 +1090,7 @@ void BoneClothSimulator3D::_read_mesh_pose(Skeleton3D *p_skeleton) {
 		mesh_poses[i] = Transform3D(skin.basis.orthonormalized(), skin.xform(_get_joint(mesh_point_joints[i]).rest_location));
 	}
 
-	for (Chain &chain : chains) {
+	for (Chain &chain : mesh_chains) {
 		for (Joint &joint : chain.joints) {
 			const Transform3D &pose = mesh_poses[joint.bone];
 			joint.current_pose_location = pose.origin;
