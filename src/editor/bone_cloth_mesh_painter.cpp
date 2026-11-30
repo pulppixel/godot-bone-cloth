@@ -65,6 +65,15 @@ BoneClothMeshPainter::BoneClothMeshPainter() {
 	brush_size->connect("value_changed", callable_mp(this, &BoneClothMeshPainter::_on_brush_size_changed));
 	add_child(brush_size);
 
+	through_button = memnew(Button);
+	through_button->set_text("Through");
+	through_button->set_tooltip_text("Paint every point under the brush, on the back and behind other parts too.");
+	through_button->set_theme_type_variation("FlatButton");
+	through_button->set_toggle_mode(true);
+	through_button->set_pressed(EditorInterface::get_singleton()->get_editor_settings()->get_project_metadata("bone_cloth", "brush_through", false));
+	through_button->connect("toggled", callable_mp(this, &BoneClothMeshPainter::_on_through_toggled));
+	add_child(through_button);
+
 	fill_button = memnew(Button);
 	fill_button->set_text("Fill");
 	fill_button->set_tooltip_text("Paint the whole mesh with the chosen tool.");
@@ -136,8 +145,21 @@ void BoneClothMeshPainter::_on_brush_size_changed(double p_value) {
 	}
 }
 
+void BoneClothMeshPainter::_on_through_toggled(bool p_pressed) {
+	EditorInterface::get_singleton()->get_editor_settings()->set_project_metadata("bone_cloth", "brush_through", p_pressed);
+	hit = false;
+	BoneClothSimulator3D *simulator = _get_simulator();
+	if (simulator) {
+		simulator->update_gizmos();
+	}
+}
+
 bool BoneClothMeshPainter::is_painting(const BoneClothSimulator3D *p_simulator) const {
 	return p_simulator && p_simulator->get_instance_id() == uint64_t(simulator_id) && _get_tool() >= 0;
+}
+
+bool BoneClothMeshPainter::is_through() const {
+	return through_button->is_pressed();
 }
 
 bool BoneClothMeshPainter::_update_points(BoneClothSimulator3D *p_simulator) {
@@ -222,9 +244,24 @@ void BoneClothMeshPainter::_find_hit(BoneClothSimulator3D *p_simulator, Camera3D
 	const Vector3 from = to_skeleton.xform(p_camera->project_ray_origin(p_position));
 	const Vector3 direction = to_skeleton.basis.xform(p_camera->project_ray_normal(p_position)).normalized();
 	view_direction = to_skeleton.basis.xform(-p_camera->get_global_transform().basis.get_column(2)).normalized();
+	ray_origin = from;
+	ray_direction = direction;
 
 	hit = false;
 	float nearest = FLT_MAX;
+	if (is_through()) {
+		const float radius = float(brush_size->get_value()) * points_units;
+		hit_normal = -direction;
+		for (uint32_t p = 0; p < posed_positions.size(); p++) {
+			const float t = (posed_positions[p] - from).dot(direction);
+			if (t < nearest && _in_brush(p, radius, true)) {
+				nearest = t;
+				hit = true;
+				hit_position = from + direction * t;
+			}
+		}
+		return;
+	}
 	for (uint32_t i = 0; i < points.indices.size(); i += 3) {
 		const Vector3 &a = posed_positions[points.indices[i]];
 		const Vector3 edge_b = posed_positions[points.indices[i + 1]] - a;
@@ -254,15 +291,26 @@ void BoneClothMeshPainter::_find_hit(BoneClothSimulator3D *p_simulator, Camera3D
 	}
 }
 
+bool BoneClothMeshPainter::_in_brush(uint32_t p_point, float p_radius, bool p_through) const {
+	const Vector3 &position = posed_positions[p_point];
+	if (p_through) {
+		const Vector3 offset = position - ray_origin;
+		const float t = offset.dot(ray_direction);
+		return t > 0.0f && (offset - ray_direction * t).length_squared() <= p_radius * p_radius;
+	}
+	return position.distance_to(hit_position) <= p_radius && posed_normals[p_point].dot(view_direction) < 0.0f;
+}
+
 bool BoneClothMeshPainter::_paint_brush() {
 	if (!hit) {
 		return false;
 	}
 	const int paint = TOOL_PAINTS[_get_tool()];
 	const float radius = float(brush_size->get_value()) * points_units;
+	const bool through = is_through();
 	bool changed = false;
 	for (uint32_t p = 0; p < paints.size(); p++) {
-		if (paints[p] != paint && posed_positions[p].distance_to(hit_position) <= radius && posed_normals[p].dot(view_direction) < 0.0f) {
+		if (paints[p] != paint && _in_brush(p, radius, through)) {
 			paints[p] = paint;
 			changed = true;
 		}
@@ -357,10 +405,11 @@ void BoneClothMeshPainter::get_drawing(PackedVector3Array &r_points, PackedColor
 
 	const float lift = points_spacing * points_units * POINT_LIFT;
 	const float radius = float(brush_size->get_value()) * points_units;
+	const bool through = is_through();
 	for (uint32_t p = 0; p < paints.size(); p++) {
 		r_points.push_back(posed_positions[p] + posed_normals[p] * lift);
 		Color color = paints[p] == BoneClothSimulator3D::MESH_PAINT_MOVE ? MOVE_COLOR : (paints[p] == BoneClothSimulator3D::MESH_PAINT_FIXED ? FIXED_COLOR : NONE_COLOR);
-		if (hit && posed_positions[p].distance_to(hit_position) <= radius && posed_normals[p].dot(view_direction) < 0.0f) {
+		if (hit && _in_brush(p, radius, through)) {
 			color = BRUSH_COLOR;
 		}
 		r_colors.push_back(color);

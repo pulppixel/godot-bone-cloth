@@ -65,6 +65,7 @@ class BoneClothSimulator3DGizmoPlugin : public EditorNode3DGizmoPlugin {
 	GDCLASS(BoneClothSimulator3DGizmoPlugin, EditorNode3DGizmoPlugin)
 
 	Ref<ShaderMaterial> paint_points;
+	Ref<ShaderMaterial> paint_points_through;
 
 protected:
 	static void _bind_methods();

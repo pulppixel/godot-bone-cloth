@@ -20,6 +20,7 @@ class BoneClothMeshPainter : public HBoxContainer {
 	Ref<ButtonGroup> tool_group;
 	Button *tool_buttons[TOOL_COUNT] = {};
 	SpinBox *brush_size = nullptr;
+	Button *through_button = nullptr;
 	Button *fill_button = nullptr;
 
 	ObjectID points_mesh;
@@ -37,6 +38,8 @@ class BoneClothMeshPainter : public HBoxContainer {
 	Vector3 hit_position;
 	Vector3 hit_normal;
 	Vector3 view_direction;
+	Vector3 ray_origin;
+	Vector3 ray_direction;
 	bool stroking = false;
 	bool stroke_changed = false;
 	PackedVector4Array stroke_paint;
@@ -47,10 +50,12 @@ class BoneClothMeshPainter : public HBoxContainer {
 	bool _update_points(BoneClothSimulator3D *p_simulator);
 	void _pose_points(Skeleton3D *p_skeleton);
 	void _find_hit(BoneClothSimulator3D *p_simulator, Camera3D *p_camera, const Vector2 &p_position);
+	bool _in_brush(uint32_t p_point, float p_radius, bool p_through) const;
 	bool _paint_brush();
 	void _commit(BoneClothSimulator3D *p_simulator, const PackedVector4Array &p_old_paint, float p_old_spacing);
 	void _on_tool_toggled(bool p_pressed);
 	void _on_brush_size_changed(double p_value);
+	void _on_through_toggled(bool p_pressed);
 	void _on_fill_pressed();
 	void _on_simulator_changed();
 
@@ -60,6 +65,7 @@ protected:
 public:
 	void set_simulator(BoneClothSimulator3D *p_simulator);
 	bool is_painting(const BoneClothSimulator3D *p_simulator) const;
+	bool is_through() const;
 	int32_t forward_3d_gui_input(Camera3D *p_camera, const Ref<InputEvent> &p_event);
 	void get_drawing(PackedVector3Array &r_points, PackedColorArray &r_colors, PackedVector3Array &r_brush_lines);
 

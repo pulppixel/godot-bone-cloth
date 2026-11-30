@@ -54,7 +54,7 @@ For a skirt or coat with no bones along the cloth, use the mesh mode instead of 
 2. Paint in the 3D view with the toolbar: Move on the cloth that swings, Fixed on a band along the waist.
 3. Add collisions and sync bones as for chains.
 
-Fill paints the whole mesh at once. Layered clothes, such as an apron over a skirt, are not supported yet.
+Fill paints the whole mesh at once. With Through on, the brush also paints the back and the parts behind, so one stroke goes all round the waist. Layered clothes, such as an apron over a skirt, are not supported yet.
 When the rig has bones along the cloth, as VRoid skirts do, chains work better.
 
 For wind, add a `BoneClothWind3D` anywhere in the scene and rotate it to aim. It blows along its -Z axis.

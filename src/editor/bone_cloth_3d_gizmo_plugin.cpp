@@ -25,6 +25,7 @@
 using namespace godot;
 
 static constexpr float MIN_SIZE = 0.001f;
+static constexpr float HIDDEN_POINT_OPACITY = 0.3f;
 
 bool is_bone_cloth_shown(BoneClothShow p_show) {
 	return EditorInterface::get_singleton()->get_editor_settings()->get_project_metadata("bone_cloth", BONE_CLOTH_SHOW[p_show].key, BONE_CLOTH_SHOW[p_show].shown);
@@ -416,14 +417,10 @@ BoneClothSimulator3DGizmoPlugin::BoneClothSimulator3DGizmoPlugin() {
 	create_material("backstop", settings->get_setting("editors/3d_gizmos/gizmo_colors/occluder"), false, true);
 	create_material("brush", Color(1.0f, 0.9f, 0.2f), false, true);
 
-	Ref<Shader> shader;
-	shader.instantiate();
-	shader->set_code(R"(
-shader_type spatial;
-render_mode unshaded, shadows_disabled, depth_draw_always, fog_disabled;
-
+	static constexpr const char *POINT_SHADER = R"(
 uniform sampler2D texture_albedo : source_color;
 uniform float point_size : hint_range(0, 128) = 32;
+uniform float opacity = 1.0;
 
 void vertex() {
 	if (!OUTPUT_IS_SRGB) {
@@ -438,14 +435,24 @@ void fragment() {
 	if (albedo_tex.a < 0.5) {
 		discard;
 	}
-	ALPHA = albedo_tex.a;
+	ALPHA = albedo_tex.a * opacity;
 }
-)");
+)";
 	const Ref<Texture2D> icon = EditorInterface::get_singleton()->get_editor_theme()->get_icon("EditorBoneHandle", "EditorIcons");
-	paint_points.instantiate();
-	paint_points->set_shader(shader);
-	paint_points->set_shader_parameter("point_size", icon->get_width());
-	paint_points->set_shader_parameter("texture_albedo", icon);
+	for (const bool through : { false, true }) {
+		Ref<Shader> shader;
+		shader.instantiate();
+		// 뚫고 그리는 점이 깊이를 쓰면 메시의 깊이를 덮어써서, 메시 뒤의 점이 진하게 보인다.
+		const String depth = through ?"depth_draw_never, depth_test_disabled" : "depth_draw_always";
+		shader->set_code("shader_type spatial;\nrender_mode unshaded, shadows_disabled, fog_disabled, " + depth + ";\n" + String(POINT_SHADER));
+		Ref<ShaderMaterial> &material = through ? paint_points_through : paint_points;
+		material.instantiate();
+		material->set_shader(shader);
+		material->set_shader_parameter("point_size", icon->get_width());
+		material->set_shader_parameter("texture_albedo", icon);
+	}
+	paint_points_through->set_shader_parameter("opacity", HIDDEN_POINT_OPACITY);
+	paint_points_through->set_render_priority(paint_points->get_render_priority() - 1);
 }
 
 bool BoneClothSimulator3DGizmoPlugin::_has_gizmo(Node3D *p_for_node_3d) const {
@@ -516,6 +523,9 @@ void BoneClothSimulator3DGizmoPlugin::_redraw(const Ref<EditorNode3DGizmo> &p_gi
 		Ref<ArrayMesh> mesh;
 		mesh.instantiate();
 		mesh->add_surface_from_arrays(Mesh::PRIMITIVE_POINTS, arrays);
+		if (painter->is_through()) {
+			p_gizmo->add_mesh(mesh, paint_points_through);
+		}
 		p_gizmo->add_mesh(mesh, paint_points);
 		add_skeleton_lines(p_gizmo, brush_lines, to_node, get_material("brush", p_gizmo));
 		return;
