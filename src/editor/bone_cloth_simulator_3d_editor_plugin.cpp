@@ -44,17 +44,9 @@ BoneClothSimulator3DMenu::BoneClothSimulator3DMenu() {
 	presets_menu = memnew(PopupMenu);
 	presets_menu->connect("about_to_popup", callable_mp(this, &BoneClothSimulator3DMenu::_on_presets_about_to_popup));
 	presets_menu->connect("id_pressed", callable_mp(this, &BoneClothSimulator3DMenu::_on_preset_pressed));
-	PopupMenu *options = get_popup();
-	options->add_item("Edit Chains...", OPTION_EDIT_CHAINS);
-	options->add_separator();
-	options->add_submenu_node_item("Presets", presets_menu, OPTION_PRESETS);
-	options->add_item("Save Preset...", OPTION_SAVE_PRESET);
-	options->add_separator();
-	for (int i = 0; i < SHOW_COUNT; i++) {
-		options->add_check_item(BONE_CLOTH_SHOW[i].label, OPTION_SHOW + i);
-		options->set_item_checked(options->get_item_index(OPTION_SHOW + i), is_bone_cloth_shown(BoneClothShow(i)));
-	}
-	options->connect("id_pressed", callable_mp(this, &BoneClothSimulator3DMenu::_on_option_pressed));
+	connect("about_to_popup", callable_mp(this, &BoneClothSimulator3DMenu::_fill_options));
+	get_popup()->connect("id_pressed", callable_mp(this, &BoneClothSimulator3DMenu::_on_option_pressed));
+	_fill_options();
 
 	save_dialog = memnew(EditorFileDialog);
 	save_dialog->set_file_mode(FileDialog::FILE_MODE_SAVE_FILE);
@@ -275,6 +267,24 @@ void BoneClothSimulator3DMenu::_on_chains_confirmed() {
 
 void BoneClothSimulator3DMenu::set_simulator(BoneClothSimulator3D *p_simulator) {
 	simulator_id = p_simulator ? p_simulator->get_instance_id() : 0;
+	_fill_options();
+}
+
+void BoneClothSimulator3DMenu::_fill_options() {
+	const BoneClothSimulator3D *simulator = Object::cast_to<BoneClothSimulator3D>(ObjectDB::get_instance(simulator_id));
+	PopupMenu *options = get_popup();
+	options->clear();
+	if (!simulator || simulator->get_mesh_instance().is_empty()) {
+		options->add_item("Edit Chains...", OPTION_EDIT_CHAINS);
+		options->add_separator();
+	}
+	options->add_submenu_node_item("Presets", presets_menu, OPTION_PRESETS);
+	options->add_item("Save Preset...", OPTION_SAVE_PRESET);
+	options->add_separator();
+	for (int i = 0; i < SHOW_COUNT; i++) {
+		options->add_check_item(BONE_CLOTH_SHOW[i].label, OPTION_SHOW + i);
+		options->set_item_checked(options->get_item_index(OPTION_SHOW + i), is_bone_cloth_shown(BoneClothShow(i)));
+	}
 }
 
 void BoneClothSimulator3DMenu::_find_presets(EditorFileSystemDirectory *p_directory) {
@@ -365,10 +375,14 @@ void BoneClothSimulator3DEditorPlugin::_enter_tree() {
 	menu = memnew(BoneClothSimulator3DMenu);
 	menu->hide();
 	add_control_to_container(CONTAINER_SPATIAL_EDITOR_MENU, menu);
+	painter = memnew(BoneClothMeshPainter);
+	painter->hide();
+	add_control_to_container(CONTAINER_SPATIAL_EDITOR_MENU, painter);
 
 	collision_gizmo_plugin.instantiate();
 	add_node_3d_gizmo_plugin(collision_gizmo_plugin);
 	simulator_gizmo_plugin.instantiate();
+	simulator_gizmo_plugin->painter = painter;
 	add_node_3d_gizmo_plugin(simulator_gizmo_plugin);
 }
 
@@ -376,10 +390,14 @@ void BoneClothSimulator3DEditorPlugin::_exit_tree() {
 	remove_control_from_container(CONTAINER_SPATIAL_EDITOR_MENU, menu);
 	menu->queue_free();
 	menu = nullptr;
+	remove_control_from_container(CONTAINER_SPATIAL_EDITOR_MENU, painter);
+	painter->queue_free();
+	painter = nullptr;
 
 	remove_node_3d_gizmo_plugin(collision_gizmo_plugin);
 	collision_gizmo_plugin.unref();
 	remove_node_3d_gizmo_plugin(simulator_gizmo_plugin);
+	simulator_gizmo_plugin->painter = nullptr;
 	simulator_gizmo_plugin.unref();
 }
 
@@ -389,11 +407,17 @@ bool BoneClothSimulator3DEditorPlugin::_handles(Object *p_object) const {
 
 void BoneClothSimulator3DEditorPlugin::_edit(Object *p_object) {
 	menu->set_simulator(Object::cast_to<BoneClothSimulator3D>(p_object));
+	painter->set_simulator(Object::cast_to<BoneClothSimulator3D>(p_object));
 }
 
 void BoneClothSimulator3DEditorPlugin::_make_visible(bool p_visible) {
 	menu->set_visible(p_visible);
 	if (!p_visible) {
 		menu->set_simulator(nullptr);
+		painter->set_simulator(nullptr);
 	}
+}
+
+int32_t BoneClothSimulator3DEditorPlugin::_forward_3d_gui_input(Camera3D *p_viewport_camera, const Ref<InputEvent> &p_event) {
+	return painter->forward_3d_gui_input(p_viewport_camera, p_event);
 }

@@ -78,9 +78,9 @@ bool BoneClothSimulator3D::_build_joints(Skeleton3D *p_skeleton, Chain &p_chain)
 
 void BoneClothSimulator3D::_build_branches() {
 	LocalVector<uint32_t> tree;
-	tree.resize(chains.size());
-	for (uint32_t c = 0; c < chains.size(); c++) {
-		Chain &chain = chains[c];
+	tree.resize(bone_chains.size());
+	for (uint32_t c = 0; c < bone_chains.size(); c++) {
+		Chain &chain = bone_chains[c];
 		chain.parent_chain = -1;
 		chain.parent_joint = 0;
 		tree[c] = c;
@@ -90,14 +90,14 @@ void BoneClothSimulator3D::_build_branches() {
 
 		const int root = chain.joints[0].bone;
 		for (uint32_t other = 0; other < c && chain.parent_chain < 0; other++) {
-			for (uint32_t j = 0; j < chains[other].joints.size(); j++) {
-				if (chains[other].joints[j].bone != root) {
+			for (uint32_t j = 0; j < bone_chains[other].joints.size(); j++) {
+				if (bone_chains[other].joints[j].bone != root) {
 					continue;
 				}
 
 				chain.parent_chain = int(other);
 				chain.parent_joint = j;
-				chains[other].joints[j].branched = true;
+				bone_chains[other].joints[j].branched = true;
 				tree[c] = tree[other];
 				break;
 			}
@@ -105,15 +105,15 @@ void BoneClothSimulator3D::_build_branches() {
 	}
 
 	LocalVector<float> longest;
-	longest.resize_initialized(chains.size());
+	longest.resize_initialized(bone_chains.size());
 
-	for (uint32_t c = 0; c < chains.size(); c++) {
-		Chain &chain = chains[c];
+	for (uint32_t c = 0; c < bone_chains.size(); c++) {
+		Chain &chain = bone_chains[c];
 		if (chain.joints.is_empty()) {
 			continue;
 		}
 
-		const float offset = chain.parent_chain >= 0 ? chains[chain.parent_chain].joints[chain.parent_joint].length_rate : 0.0f;
+		const float offset = chain.parent_chain >= 0 ? bone_chains[chain.parent_chain].joints[chain.parent_joint].length_rate : 0.0f;
 		for (Joint &joint : chain.joints) {
 			joint.length_rate += offset;
 		}
@@ -121,9 +121,9 @@ void BoneClothSimulator3D::_build_branches() {
 		longest[tree[c]] = MAX(longest[tree[c]], chain.joints[chain.joints.size() - 1].length_rate);
 	}
 
-	for (uint32_t c = 0; c < chains.size(); c++) {
+	for (uint32_t c = 0; c < bone_chains.size(); c++) {
 		const float length = longest[tree[c]];
-		for (Joint &joint : chains[c].joints) {
+		for (Joint &joint : bone_chains[c].joints) {
 			joint.length_rate = length > 0.0f ? joint.length_rate / length : 0.0f;
 		}
 	}
@@ -143,15 +143,15 @@ static bool same_paths(const LocalVector<NodePath> &p_a, const LocalVector<NodeP
 
 void BoneClothSimulator3D::_build_same_chains() {
 	const float tolerance = 0.0001f * units_per_meter;
-	for (uint32_t c = 0; c < chains.size(); c++) {
-		Chain &chain = chains[c];
+	for (uint32_t c = 0; c < bone_chains.size(); c++) {
+		Chain &chain = bone_chains[c];
 		chain.same_as = -1;
 		if (chain.joints.is_empty() || chain.parent_chain >= 0) {
 			continue;
 		}
 
 		for (uint32_t other = 0; other < c && chain.same_as < 0; other++) {
-			const Chain &first = chains[other];
+			const Chain &first = bone_chains[other];
 			if (first.same_as >= 0 || first.parent_chain >= 0 || first.joints.size() != chain.joints.size() || first.enable_all_child_collisions != chain.enable_all_child_collisions || !same_paths(chain.enable_all_child_collisions ? first.exclude_collisions : first.collisions, chain.enable_all_child_collisions ? chain.exclude_collisions : chain.collisions)) {
 				continue;
 			}
@@ -181,7 +181,7 @@ void BoneClothSimulator3D::_sort_around(LocalVector<uint32_t> &r_chains) const {
 	Vector3 axis;
 	LocalVector<Around> around;
 	for (const uint32_t c : r_chains) {
-		const LocalVector<Joint> &joints = chains[c].joints;
+		const LocalVector<Joint> &joints = bone_chains[c].joints;
 		if (!joints.is_empty()) {
 			center += joints[0].rest_location;
 			axis += joints[joints.size() - 1].rest_location - joints[0].rest_location;
@@ -197,7 +197,7 @@ void BoneClothSimulator3D::_sort_around(LocalVector<uint32_t> &r_chains) const {
 	const Vector3 side = axis.cross(Math::abs(axis.z) < 0.9f ? Vector3(0, 0, 1) : Vector3(1, 0, 0)).normalized();
 	const Vector3 forward = side.cross(axis);
 	for (Around &entry : around) {
-		const LocalVector<Joint> &joints = chains[entry.chain].joints;
+		const LocalVector<Joint> &joints = bone_chains[entry.chain].joints;
 		const Vector3 offset = joints[MIN(1u, joints.size() - 1)].rest_location - center;
 		entry.angle = Math::atan2(offset.dot(forward), offset.dot(side));
 	}
@@ -212,8 +212,8 @@ void BoneClothSimulator3D::_sort_around(LocalVector<uint32_t> &r_chains) const {
 void BoneClothSimulator3D::_build_links() {
 	links.clear();
 	LocalVector<uint32_t> linked;
-	for (uint32_t c = 0; c < chains.size(); c++) {
-		if ((chains[c].parent_chain < 0 || chains[c].parent_joint == 0) && chains[c].same_as < 0) {
+	for (uint32_t c = 0; c < bone_chains.size(); c++) {
+		if ((bone_chains[c].parent_chain < 0 || bone_chains[c].parent_joint == 0) && bone_chains[c].same_as < 0) {
 			linked.push_back(c);
 		}
 	}
@@ -231,8 +231,8 @@ void BoneClothSimulator3D::_build_links() {
 	for (uint32_t i = 0; i < pair_count; i++) {
 		const uint32_t a = linked[i];
 		const uint32_t b = linked[(i + 1) % count];
-		const Chain &chain_a = chains[a];
-		const Chain &chain_b = chains[b];
+		const Chain &chain_a = bone_chains[a];
+		const Chain &chain_b = bone_chains[b];
 		const uint32_t depth_count = MIN(chain_a.joints.size(), chain_b.joints.size());
 		for (uint32_t depth = 1; depth < depth_count; depth++) {
 			if ((chain_a.joints[depth].bone < 0) != (chain_b.joints[depth].bone < 0)) {
@@ -240,9 +240,8 @@ void BoneClothSimulator3D::_build_links() {
 			}
 
 			Link link;
-			link.chain_a = a;
-			link.chain_b = b;
-			link.depth = depth;
+			link.a = { a, depth };
+			link.b = { b, depth };
 			link.length = (chain_a.joints[depth].rest_location - chain_b.joints[depth].rest_location).length();
 			links.push_back(link);
 		}
@@ -255,26 +254,22 @@ static constexpr float BEND_MAX_ANGLE = Math::deg_to_rad(120.0f);
 static constexpr float BEND_VOLUME_MIN_ANGLE = Math::deg_to_rad(90.0f);
 static constexpr float BEND_VOLUME_MAX_ANGLE = Math::deg_to_rad(179.0f);
 
-static uint64_t pack_edge(uint32_t p_a, uint32_t p_b) {
-	return (uint64_t(MIN(p_a, p_b)) << 32) | uint64_t(MAX(p_a, p_b));
-}
-
 void BoneClothSimulator3D::_build_bends() {
 	bend_joints.clear();
 	bends.clear();
 
 	LocalVector<int> first_joint;
-	first_joint.resize(chains.size());
-	for (uint32_t c = 0; c < chains.size(); c++) {
+	first_joint.resize(bone_chains.size());
+	for (uint32_t c = 0; c < bone_chains.size(); c++) {
 		first_joint[c] = -1;
 	}
 	for (const Link &link : links) {
-		for (uint32_t c : { link.chain_a, link.chain_b }) {
+		for (uint32_t c : { link.a.chain, link.b.chain }) {
 			if (first_joint[c] >= 0) {
 				continue;
 			}
 			first_joint[c] = int(bend_joints.size());
-			for (uint32_t depth = 0; depth < chains[c].joints.size(); depth++) {
+			for (uint32_t depth = 0; depth < bone_chains[c].joints.size(); depth++) {
 				bend_joints.push_back({ c, depth });
 			}
 		}
@@ -292,24 +287,24 @@ void BoneClothSimulator3D::_build_bends() {
 
 	HashSet<uint64_t> linked_pairs;
 	for (const Link &link : links) {
-		if (linked_pairs.has(pack_edge(link.chain_a, link.chain_b))) {
+		if (linked_pairs.has(pack_edge(link.a.chain, link.b.chain))) {
 			continue;
 		}
-		linked_pairs.insert(pack_edge(link.chain_a, link.chain_b));
-		const uint32_t a = first_joint[link.chain_a];
-		const uint32_t b = first_joint[link.chain_b];
+		linked_pairs.insert(pack_edge(link.a.chain, link.b.chain));
+		const uint32_t a = first_joint[link.a.chain];
+		const uint32_t b = first_joint[link.b.chain];
 		neighbors[a].push_back(b);
 		neighbors[b].push_back(a);
 	}
 	for (const Link &link : links) {
-		const uint32_t a = first_joint[link.chain_a] + link.depth;
-		const uint32_t b = first_joint[link.chain_b] + link.depth;
+		const uint32_t a = first_joint[link.a.chain] + link.a.depth;
+		const uint32_t b = first_joint[link.b.chain] + link.b.depth;
 		neighbors[a].push_back(b);
 		neighbors[b].push_back(a);
 	}
 
 	const auto rest = [&](uint32_t p_index) -> const Vector3 & {
-		return chains[bend_joints[p_index].chain].joints[bend_joints[p_index].depth].rest_location;
+		return bone_chains[bend_joints[p_index].chain].joints[bend_joints[p_index].depth].rest_location;
 	};
 
 	LocalVector<Vector3i> triangles;
@@ -347,10 +342,20 @@ void BoneClothSimulator3D::_build_bends() {
 		}
 	}
 
+	_add_bends(triangles);
+}
+
+void BoneClothSimulator3D::_add_bends(const LocalVector<Vector3i> &p_triangles) {
+	LocalVector<Chain> &chains = _get_chains();
+	const uint32_t count = bend_joints.size();
+	const auto rest = [&](uint32_t p_index) -> const Vector3 & {
+		return chains[bend_joints[p_index].chain].joints[bend_joints[p_index].depth].rest_location;
+	};
+
 	HashMap<uint64_t, LocalVector<uint32_t>> edge_triangles;
 	LocalVector<uint64_t> edges;
-	for (uint32_t t = 0; t < triangles.size(); t++) {
-		const Vector3i &triangle = triangles[t];
+	for (uint32_t t = 0; t < p_triangles.size(); t++) {
+		const Vector3i &triangle = p_triangles[t];
 		for (const uint64_t edge : { pack_edge(triangle.x, triangle.y), pack_edge(triangle.y, triangle.z), pack_edge(triangle.x, triangle.z) }) {
 			if (!edge_triangles.has(edge)) {
 				edges.push_back(edge);
@@ -366,8 +371,8 @@ void BoneClothSimulator3D::_build_bends() {
 		const LocalVector<uint32_t> &shared = edge_triangles[edge];
 		for (uint32_t i = 0; i + 1 < shared.size(); i++) {
 			for (uint32_t j = i + 1; j < shared.size(); j++) {
-				const Vector3i &first = triangles[shared[i]];
-				const Vector3i &second = triangles[shared[j]];
+				const Vector3i &first = p_triangles[shared[i]];
+				const Vector3i &second = p_triangles[shared[j]];
 				const uint32_t opposite_a = uint32_t(first.x + first.y + first.z) - edge_a - edge_b;
 				const uint32_t opposite_b = uint32_t(second.x + second.y + second.z) - edge_a - edge_b;
 				const uint32_t vertices[4] = { opposite_a, opposite_b, edge_a, edge_b };
@@ -405,6 +410,7 @@ void BoneClothSimulator3D::_build_bends() {
 }
 
 void BoneClothSimulator3D::_build_wind(Skeleton3D *p_skeleton) {
+	LocalVector<Chain> &chains = _get_chains();
 	wind_seed = double(String(get_path()).hash() % 1000u) * 0.0419;
 	wind_swell_seed = double(String(p_skeleton->get_path()).hash() % 1000u) * 0.0419;
 	uint32_t joint_count = 0;
@@ -419,6 +425,7 @@ void BoneClothSimulator3D::_build_wind(Skeleton3D *p_skeleton) {
 }
 
 void BoneClothSimulator3D::_build_sync(Skeleton3D *p_skeleton) {
+	LocalVector<Chain> &chains = _get_chains();
 	for (Chain &chain : chains) {
 		chain.sync_inherited.clear();
 		if (chain.joints.size() < 2) {
@@ -427,7 +434,8 @@ void BoneClothSimulator3D::_build_sync(Skeleton3D *p_skeleton) {
 
 		for (const SyncBone &sync_bone : sync_bones) {
 			bool inherited = false;
-			for (int bone = p_skeleton->get_bone_parent(chain.joints[0].bone); bone >= 0; bone = p_skeleton->get_bone_parent(bone)) {
+			const int start = mesh_mode ? mesh_point_weights[chain.joints[0].mesh_point].bones[0] : p_skeleton->get_bone_parent(chain.joints[0].bone);
+			for (int bone = start; bone >= 0; bone = p_skeleton->get_bone_parent(bone)) {
 				if (bone == sync_bone.bone) {
 					inherited = true;
 					break;
@@ -448,6 +456,7 @@ bool BoneClothSimulator3D::_is_child_collision(const NodePath &p_node_path) cons
 }
 
 void BoneClothSimulator3D::_find_chain_collisions(const LocalVector<PosedCollision> &p_collisions) {
+	LocalVector<Chain> &chains = _get_chains();
 	for (Chain &chain : chains) {
 		const bool all = chain.enable_all_child_collisions;
 		chain.collides.resize(p_collisions.size());
@@ -476,7 +485,14 @@ void BoneClothSimulator3D::_rebuild_if_changed(Skeleton3D *p_skeleton) {
 	if (joints_dirty) {
 		joints_dirty = false;
 		needs_reset = true;
-		for (Chain &chain : chains) {
+		if (mesh_mode) {
+			_build_mesh(p_skeleton);
+			_build_wind(p_skeleton);
+			_build_sync(p_skeleton);
+			return;
+		}
+		_clear_mesh_copy();
+		for (Chain &chain : bone_chains) {
 			if (!_build_joints(p_skeleton, chain)) {
 				chain.joints.clear();
 			}

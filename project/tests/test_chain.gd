@@ -239,6 +239,7 @@ static func run(t) -> void:
 	await _collision_scale(t)
 	await _short_capsule(t)
 	_negative_radius(t)
+	await _mesh_keeps_chains(t)
 
 
 static func _teleport_on_anchor(t) -> void:
@@ -1593,3 +1594,45 @@ static func _preset_round_trip(t) -> void:
 		t.check(target.get(name) == kept[name], "Preset round trip, %s outside the preset: applying it changed %s to %s." % [name, kept[name], target.get(name)])
 	source.free()
 	target.free()
+
+
+static func _mesh_keeps_chains(t) -> void:
+	var rig := Rig.new(t)
+	var strip: MeshInstance3D = preload("res://tests/test_warnings.gd")._strip()
+	rig.skeleton.add_child(strip)
+	strip.owner = rig.character
+	var paint := PackedVector4Array()
+	for row in 6:
+		for column in 5:
+			paint.append(Vector4(column * 0.05 - 0.1, -row * 0.05, 0, BoneClothSimulator3D.MESH_PAINT_FIXED if row == 0 else BoneClothSimulator3D.MESH_PAINT_MOVE))
+	_set_all(rig.simulator, {"mesh_instance": NodePath("../Strip"), "mesh_paint": paint})
+
+	var kept: Array = [rig.simulator.chain_count, rig.simulator.get_root_bone_name(0), rig.simulator.get_end_bone_name(0)]
+	t.check(kept == [1, "b0", "b4"], "Mesh mode keeps chains: after setting mesh_instance the chains are %s, expected [1, b0, b4]." % [kept])
+	for property in rig.simulator.get_property_list():
+		if property.name in ["chain_count", "chains/0/root_bone_name", "chains/0/end_bone_name"]:
+			t.check(property.usage & PROPERTY_USAGE_STORAGE and not property.usage & PROPERTY_USAGE_EDITOR, "Mesh mode keeps chains: %s is not stored and hidden in mesh mode." % property.name)
+
+	var still := 0.0
+	for frame in 30:
+		_move(rig, float(frame + 1) / 60.0)
+		await rig.advance(1.0 / 60.0)
+		still = maxf(still, rig.tip().distance_to(TIP_POSE))
+	t.check(still < TELEPORT_TOLERANCE, "Mesh mode keeps chains: in mesh mode the chain's tip moved %.6f m off its pose." % still)
+
+	var packed := PackedScene.new()
+	packed.pack(rig.character)
+	var loaded := packed.instantiate()
+	var saved: Node = loaded.get_node("Armature/Skeleton/Simulator")
+	var stored: Array = [saved.chain_count, saved.get_root_bone_name(0), saved.mesh_instance]
+	loaded.free()
+	t.check(stored == [1, "b0", NodePath("../Strip")], "Mesh mode keeps chains: the saved scene holds %s, expected [1, b0, ../Strip]." % [stored])
+
+	rig.simulator.set("mesh_instance", NodePath())
+	var swing := 0.0
+	for frame in 30:
+		_move(rig, float(frame + 31) / 60.0)
+		await rig.advance(1.0 / 60.0)
+		swing = maxf(swing, _off_pose(rig, TIP))
+	rig.remove()
+	t.check(swing > SWING_MIN, "Mesh mode keeps chains: with mesh_instance cleared the chain swung only %.6f m." % swing)

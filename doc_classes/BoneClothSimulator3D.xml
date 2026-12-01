@@ -4,7 +4,7 @@
 		A [SkeletonModifier3D] that sways bone chains such as hair, skirts and capes.
 	</brief_description>
 	<description>
-		Each chain runs from its root bone, which follows the pose, down to its end bone, and can branch from a bone of an earlier chain. The values apply to every chain, so parts that need others take a separate node. [BoneClothCollision3D] children keep the chains out of the body.
+		Each chain runs from its root bone, which follows the pose, down to its end bone, and can branch from a bone of an earlier chain. The values apply to every chain, so parts that need others take a separate node. [BoneClothCollision3D] children keep the chains out of the body. For a skinned mesh with no bones along the cloth, set [member mesh_instance] instead of chains.
 		Start from a preset in the node's toolbar menu and tune [member stiffness/value] and [member drag/value]. The menu's [b]Show[/b] items draw the radius, the limits and the backstop.
 		Lengths and speeds are in meters at the model's size, so a centimeter rig takes the same values as a meter rig.
 		[b]Note:[/b] Most methods in this class take an [code]index[/code] parameter. This parameter specifies which chain to use (e.g. [code]chains/&lt;index&gt;/root_bone_name[/code]), except in the sync bone methods, where it specifies which sync bone to use (e.g. [code]sync/bones/&lt;index&gt;/bone_name[/code]).
@@ -356,7 +356,7 @@
 			How far the chains swing outward while the character turns, from [code]0.0[/code] to [code]1.0[/code]. A skirt flares in a spin and long hair fans out. [code]0.0[/code] disables it.
 		</member>
 		<member name="chain_count" type="int" setter="set_chain_count" getter="get_chain_count" default="0">
-			The number of chains.
+			The number of chains. While [member mesh_instance] is set, the chains are kept but do not sway.
 		</member>
 		<member name="collision_friction" type="float" setter="set_collision_friction" getter="get_collision_friction" default="0.0">
 			How firmly joints grip a collision they touch, from [code]0.0[/code] to [code]0.5[/code]. A skirt clings to the thighs instead of slipping off them. [code]0.0[/code] disables it.
@@ -451,6 +451,18 @@
 		</member>
 		<member name="max_steps_per_frame" type="int" setter="set_max_steps_per_frame" getter="get_max_steps_per_frame" default="4">
 			The most simulation steps one frame may run, from [code]1[/code] up. A slow frame runs this many and drops the rest of its time, so one hitch does not slow the next frames. Lower it to cap the cost.
+		</member>
+		<member name="mesh_instance" type="NodePath" setter="set_mesh_instance" getter="get_mesh_instance" default="NodePath(&quot;&quot;)">
+			A skinned [MeshInstance3D] to sway as cloth, such as a skirt with no bones of its own. Paint it in the 3D toolbar to choose the part that sways. An empty path sways the chains instead.
+		</member>
+		<member name="mesh_paint" type="PackedVector4Array" setter="set_mesh_paint" getter="get_mesh_paint" default="PackedVector4Array()">
+			The paint on [member mesh_instance], one [enum MeshPaint] per painted point. Paint it with the tools in the 3D toolbar while the node is selected. With nothing painted [constant MESH_PAINT_MOVE], the mesh does not sway.
+		</member>
+		<member name="mesh_paint_spacing" type="float" setter="set_mesh_paint_spacing" getter="get_mesh_paint_spacing" default="0.0">
+			The [member mesh_point_spacing] that [member mesh_paint] was painted at. It keeps the paint covering the mesh after the spacing is made smaller. The painting tools set it.
+		</member>
+		<member name="mesh_point_spacing" type="float" setter="set_mesh_point_spacing" getter="get_mesh_point_spacing" default="0.05">
+			The distance between the simulated points on the mesh's surface. Smaller values follow folds more closely and cost more. [code]0.05[/code] suits a knee-length skirt.
 		</member>
 		<member name="movement_limit_stiffness" type="float" setter="set_movement_limit_stiffness" getter="get_movement_limit_stiffness" default="1.0">
 			How firmly [member max_distance/value] and the backstop hold, from [code]0.0[/code] to [code]1.0[/code]. Lower values let a joint pass the limit and come back over the next steps.
@@ -579,6 +591,15 @@
 		</constant>
 		<constant name="SYNC_DIRECTION_NONE" value="3" enum="SyncDirection">
 			The chains do not follow the swing along the axis.
+		</constant>
+		<constant name="MESH_PAINT_NONE" value="0" enum="MeshPaint">
+			Unpainted. The vertices keep following their bones.
+		</constant>
+		<constant name="MESH_PAINT_MOVE" value="1" enum="MeshPaint">
+			The vertices sway as cloth.
+		</constant>
+		<constant name="MESH_PAINT_FIXED" value="2" enum="MeshPaint">
+			The vertices follow the pose and hold the cloth, such as a skirt's waistband.
 		</constant>
 	</constants>
 </class>

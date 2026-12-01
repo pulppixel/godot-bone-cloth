@@ -22,11 +22,17 @@ using namespace godot;
 		return m_name; \
 	}
 
+class BoneClothMeshPainter;
 class BoneClothSimulator3DGizmoPlugin;
+
+inline uint64_t pack_edge(uint32_t p_a, uint32_t p_b) {
+	return (uint64_t(MIN(p_a, p_b)) << 32) | uint64_t(MAX(p_a, p_b));
+}
 
 class BoneClothSimulator3D : public SkeletonModifier3D {
 	GDCLASS(BoneClothSimulator3D, SkeletonModifier3D)
 
+	friend class BoneClothMeshPainter;
 	friend class BoneClothSimulator3DGizmoPlugin;
 
 public:
@@ -59,9 +65,16 @@ public:
 		SYNC_DIRECTION_NONE,
 	};
 
+	enum MeshPaint {
+		MESH_PAINT_NONE,
+		MESH_PAINT_MOVE,
+		MESH_PAINT_FIXED,
+	};
+
 private:
 	struct Joint {
 		int bone = -1;
+		int mesh_point = -1;
 		Vector3 location;
 		Vector3 prev_location;
 
@@ -140,21 +153,47 @@ private:
 		float falloff_amount = 1.0f;
 	};
 
-	struct Link {
-		uint32_t chain_a = 0;
-		uint32_t chain_b = 0;
-		uint32_t depth = 0;
-		float length = 0.0f;
-	};
-
 	struct JointRef {
 		uint32_t chain = 0;
 		uint32_t depth = 0;
 	};
 
+	struct Link {
+		JointRef a;
+		JointRef b;
+		float length = 0.0f;
+	};
+
 	struct Bend {
 		uint32_t joints[4] = {};
 		bool volume = false;
+	};
+
+	struct MeshWeights {
+		int bones[4] = { -1, -1, -1, -1 };
+		float weights[4] = {};
+	};
+
+	struct MeshPoints {
+		LocalVector<Vector3> positions;
+		LocalVector<bool> fixed;
+		LocalVector<MeshWeights> weights;
+		LocalVector<uint32_t> indices;
+
+		uint32_t take(const MeshPoints &p_from, uint32_t p_point, LocalVector<int> &r_remap);
+	};
+
+	struct MeshCopy {
+		ObjectID original;
+		ObjectID skeleton;
+		ObjectID point_skeleton;
+		ObjectID mesh;
+		LocalVector<int> follow_bones;
+		LocalVector<StringName> instance_parameters;
+		LocalVector<JointRef> point_joints;
+		bool shown = false;
+		LocalVector<Vector3> positions;
+		LocalVector<Quaternion> turns;
 	};
 
 	static constexpr float BEND_VOLUME_SCALE = 1000.0f;
@@ -206,7 +245,8 @@ private:
 		Vector3 backstop_center;
 	};
 
-	LocalVector<Chain> chains;
+	LocalVector<Chain> bone_chains;
+	LocalVector<Chain> mesh_chains;
 	LinkMode link_mode = LINK_MODE_NONE;
 	float link_stiffness = 0.0f;
 	float link_stretch_limit = 0.0f;
@@ -287,6 +327,20 @@ private:
 
 	float units_per_meter = 1.0f;
 
+	NodePath mesh_instance;
+	// NodePath::is_empty()는 엔진을 거쳐 불려서, 모드는 이 값으로 본다.
+	bool mesh_mode = false;
+	float mesh_point_spacing = 0.05f;
+	PackedVector4Array mesh_paint;
+	float mesh_paint_spacing = 0.0f;
+	LocalVector<MeshWeights> mesh_point_weights;
+	LocalVector<Vector3i> mesh_triangles;
+	LocalVector<Quaternion> mesh_triangle_rests;
+	LocalVector<int> mesh_skin_bones;
+	LocalVector<Transform3D> mesh_skins;
+	LocalVector<Transform3D> mesh_poses;
+	MeshCopy mesh_copy;
+
 	LocalVector<Link> links;
 	LocalVector<JointRef> bend_joints;
 	LocalVector<Bend> bends;
@@ -318,6 +372,10 @@ private:
 	Vector3 smoothing_velocity;
 	Basis reset_to_skeleton;
 
+	LocalVector<Chain> &_get_chains() { return mesh_mode ? mesh_chains : bone_chains; }
+	const LocalVector<Chain> &_get_chains() const { return mesh_mode ? mesh_chains : bone_chains; }
+	Joint &_get_joint(const JointRef &p_ref) { return _get_chains()[p_ref.chain].joints[p_ref.depth]; }
+	const Joint &_get_joint(const JointRef &p_ref) const { return _get_chains()[p_ref.chain].joints[p_ref.depth]; }
 	float _get_units_per_meter(const Skeleton3D *p_skeleton) const;
 	bool _build_joints(Skeleton3D *p_skeleton, Chain &p_chain);
 	void _build_branches();
@@ -325,6 +383,25 @@ private:
 	void _sort_around(LocalVector<uint32_t> &r_chains) const;
 	void _build_links();
 	void _build_bends();
+	void _add_bends(const LocalVector<Vector3i> &p_triangles);
+	bool _weld_mesh(Skeleton3D *p_skeleton, MeshPoints &r_points, LocalVector<LocalVector<uint32_t>> &r_to_points) const;
+	void _read_paint(const LocalVector<Vector3> &p_positions, float p_units, LocalVector<int> &r_paints) const;
+	bool _read_mesh(Skeleton3D *p_skeleton, MeshPoints &r_points, LocalVector<LocalVector<bool>> &r_cloth) const;
+	void _reduce_mesh(MeshPoints &r_points) const;
+	void _join_pieces(MeshPoints &r_points) const;
+	void _grow_mesh_tree(const MeshPoints &p_points, const LocalVector<LocalVector<uint32_t>> &p_neighbors, LocalVector<int> &r_parents) const;
+	void _build_mesh_chains(const MeshPoints &p_points, const LocalVector<int> &p_parents, LocalVector<int> &r_refs, LocalVector<JointRef> &r_joint_refs);
+	void _build_mesh_links(const MeshPoints &p_points, const LocalVector<int> &p_parents, const LocalVector<uint64_t> &p_edges, const LocalVector<int> &p_refs, const LocalVector<JointRef> &p_joint_refs);
+	void _build_mesh_points(Skeleton3D *p_skeleton, const MeshPoints &p_points, const LocalVector<uint64_t> &p_edges, const LocalVector<int> &p_refs, const LocalVector<JointRef> &p_joint_refs, const LocalVector<LocalVector<bool>> &p_cloth);
+	void _build_mesh(Skeleton3D *p_skeleton);
+	void _make_mesh_copy(Skeleton3D *p_skeleton, const LocalVector<Vector3> &p_rests, const LocalVector<LocalVector<uint32_t>> &p_neighbors, float p_weight_length, const LocalVector<LocalVector<bool>> &p_cloth);
+	void _follow_skeleton();
+	void _clear_mesh_copy();
+	void _show_mesh_copy(bool p_shown);
+	void _refresh_mesh_copy();
+	static Transform3D _get_point_skin(const MeshWeights &p_weights, const LocalVector<Transform3D> &p_skins);
+	void _read_mesh_pose(Skeleton3D *p_skeleton);
+	void _write_mesh(float p_weight);
 	void _build_sync(Skeleton3D *p_skeleton);
 	bool _is_child_collision(const NodePath &p_node_path) const;
 	void _find_chain_collisions(const LocalVector<PosedCollision> &p_collisions);
@@ -391,6 +468,15 @@ protected:
 public:
 	void apply_preset(const Ref<BoneClothPreset> &p_preset);
 	Ref<BoneClothPreset> make_preset() const;
+
+	void set_mesh_instance(const NodePath &p_path);
+	NodePath get_mesh_instance() const;
+	void set_mesh_point_spacing(float p_spacing);
+	float get_mesh_point_spacing() const;
+	void set_mesh_paint(const PackedVector4Array &p_paint);
+	PackedVector4Array get_mesh_paint() const;
+	void set_mesh_paint_spacing(float p_spacing);
+	float get_mesh_paint_spacing() const;
 
 	void set_chain_count(int p_count);
 	int get_chain_count() const;
@@ -534,3 +620,4 @@ VARIANT_ENUM_CAST(BoneClothSimulator3D::CameraCulling);
 VARIANT_ENUM_CAST(BoneClothSimulator3D::LimitAngleMode);
 VARIANT_ENUM_CAST(BoneClothSimulator3D::TeleportMode);
 VARIANT_ENUM_CAST(BoneClothSimulator3D::SyncDirection);
+VARIANT_ENUM_CAST(BoneClothSimulator3D::MeshPaint);

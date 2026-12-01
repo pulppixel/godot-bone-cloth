@@ -3,6 +3,7 @@
 #include "bone_cloth_simulator_3d.h"
 
 #include "editor/bone_cloth_3d_gizmo_plugin.h"
+#include "editor/bone_cloth_mesh_painter.h"
 
 #include <godot_cpp/classes/confirmation_dialog.hpp>
 #include <godot_cpp/classes/editor_file_dialog.hpp>
@@ -30,6 +31,7 @@ class BoneClothSimulator3DMenu : public MenuButton {
 	TreeItem *_add_bone_item(Skeleton3D *p_skeleton, int p_bone, TreeItem *p_parent, const PackedInt32Array &p_locked, bool p_covered);
 	void _set_covered(TreeItem *p_first, bool p_covered, bool p_as_saved);
 	void _on_bone_edited();
+	void _fill_options();
 	void _on_chains_confirmed();
 	void _find_presets(EditorFileSystemDirectory *p_directory);
 	void _on_presets_about_to_popup();
@@ -51,6 +53,7 @@ class BoneClothSimulator3DEditorPlugin : public EditorPlugin {
 	GDCLASS(BoneClothSimulator3DEditorPlugin, EditorPlugin)
 
 	BoneClothSimulator3DMenu *menu = nullptr;
+	BoneClothMeshPainter *painter = nullptr;
 	Ref<BoneClothCollision3DGizmoPlugin> collision_gizmo_plugin;
 	Ref<BoneClothSimulator3DGizmoPlugin> simulator_gizmo_plugin;
 
@@ -63,4 +66,5 @@ public:
 	bool _handles(Object *p_object) const override;
 	void _edit(Object *p_object) override;
 	void _make_visible(bool p_visible) override;
+	int32_t _forward_3d_gui_input(Camera3D *p_viewport_camera, const Ref<InputEvent> &p_event) override;
 };

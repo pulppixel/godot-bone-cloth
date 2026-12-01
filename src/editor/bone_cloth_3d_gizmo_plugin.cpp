@@ -7,19 +7,25 @@
 #include "collision/bone_cloth_collision_plane_3d.h"
 #include "collision/bone_cloth_collision_sphere_3d.h"
 #include "collision/bone_cloth_collision_tapered_capsule_3d.h"
+#include "editor/bone_cloth_mesh_painter.h"
 
+#include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/classes/editor_interface.hpp>
 #include <godot_cpp/classes/editor_selection.hpp>
 #include <godot_cpp/classes/editor_settings.hpp>
 #include <godot_cpp/classes/editor_undo_redo_manager.hpp>
 #include <godot_cpp/classes/geometry3d.hpp>
 #include <godot_cpp/classes/input.hpp>
+#include <godot_cpp/classes/shader.hpp>
 #include <godot_cpp/classes/standard_material3d.hpp>
+#include <godot_cpp/classes/texture2d.hpp>
+#include <godot_cpp/classes/theme.hpp>
 #include <godot_cpp/core/class_db.hpp>
 
 using namespace godot;
 
 static constexpr float MIN_SIZE = 0.001f;
+static constexpr float HIDDEN_POINT_OPACITY = 0.3f;
 
 bool is_bone_cloth_shown(BoneClothShow p_show) {
 	return EditorInterface::get_singleton()->get_editor_settings()->get_project_metadata("bone_cloth", BONE_CLOTH_SHOW[p_show].key, BONE_CLOTH_SHOW[p_show].shown);
@@ -409,6 +415,44 @@ BoneClothSimulator3DGizmoPlugin::BoneClothSimulator3DGizmoPlugin() {
 	create_material("joint", settings->get_setting("editors/3d_gizmos/gizmo_colors/spring_bone_joint"), false, true);
 	create_material("max_distance", settings->get_setting("editors/3d_gizmos/gizmo_colors/joint"), false, true);
 	create_material("backstop", settings->get_setting("editors/3d_gizmos/gizmo_colors/occluder"), false, true);
+	create_material("brush", BoneClothMeshPainter::BRUSH_COLOR, false, true);
+
+	static constexpr const char *POINT_SHADER = R"(
+uniform sampler2D texture_albedo : source_color;
+uniform float point_size : hint_range(0, 128) = 32;
+uniform float opacity = 1.0;
+
+void vertex() {
+	if (!OUTPUT_IS_SRGB) {
+		COLOR.rgb = mix(pow((COLOR.rgb + vec3(0.055)) * (1.0 / (1.0 + 0.055)), vec3(2.4)), COLOR.rgb * (1.0 / 12.92), lessThan(COLOR.rgb, vec3(0.04045)));
+	}
+	POINT_SIZE = point_size;
+}
+
+void fragment() {
+	vec4 albedo_tex = texture(texture_albedo, POINT_COORD);
+	ALBEDO = min(albedo_tex.rgb + COLOR.rgb, vec3(1.0));
+	if (albedo_tex.a < 0.5) {
+		discard;
+	}
+	ALPHA = albedo_tex.a * opacity;
+}
+)";
+	const Ref<Texture2D> icon = EditorInterface::get_singleton()->get_editor_theme()->get_icon("EditorBoneHandle", "EditorIcons");
+	for (const bool through : { false, true }) {
+		Ref<Shader> shader;
+		shader.instantiate();
+		// 뚫고 그리는 점이 깊이를 쓰면 메시의 깊이를 덮어써서, 메시 뒤의 점이 진하게 보인다.
+		const String depth = through ?"depth_draw_never, depth_test_disabled" : "depth_draw_always";
+		shader->set_code("shader_type spatial;\nrender_mode unshaded, shadows_disabled, fog_disabled, " + depth + ";\n" + String(POINT_SHADER));
+		Ref<ShaderMaterial> &material = through ? paint_points_through : paint_points;
+		material.instantiate();
+		material->set_shader(shader);
+		material->set_shader_parameter("point_size", icon->get_width());
+		material->set_shader_parameter("texture_albedo", icon);
+	}
+	paint_points_through->set_shader_parameter("opacity", HIDDEN_POINT_OPACITY);
+	paint_points_through->set_render_priority(paint_points->get_render_priority() - 1);
 }
 
 bool BoneClothSimulator3DGizmoPlugin::_has_gizmo(Node3D *p_for_node_3d) const {
@@ -458,6 +502,35 @@ void BoneClothSimulator3DGizmoPlugin::_redraw(const Ref<EditorNode3DGizmo> &p_gi
 	BoneClothSimulator3D *simulator = Object::cast_to<BoneClothSimulator3D>(p_gizmo->get_node_3d());
 	Skeleton3D *skeleton = simulator->get_skeleton();
 
+	if (skeleton && painter && painter->is_painting(simulator)) {
+		PackedVector3Array points;
+		PackedColorArray colors;
+		PackedVector3Array brush_lines;
+		painter->get_drawing(points, colors, brush_lines);
+		if (points.is_empty()) {
+			return;
+		}
+
+		const Transform3D to_node = simulator->get_global_transform().affine_inverse() * skeleton->get_global_transform();
+		Vector3 *positions = points.ptrw();
+		for (int64_t i = 0; i < points.size(); i++) {
+			positions[i] = to_node.xform(positions[i]);
+		}
+		Array arrays;
+		arrays.resize(Mesh::ARRAY_MAX);
+		arrays[Mesh::ARRAY_VERTEX] = points;
+		arrays[Mesh::ARRAY_COLOR] = colors;
+		Ref<ArrayMesh> mesh;
+		mesh.instantiate();
+		mesh->add_surface_from_arrays(Mesh::PRIMITIVE_POINTS, arrays);
+		if (painter->is_through()) {
+			p_gizmo->add_mesh(mesh, paint_points_through);
+		}
+		p_gizmo->add_mesh(mesh, paint_points);
+		add_skeleton_lines(p_gizmo, brush_lines, to_node, get_material("brush", p_gizmo));
+		return;
+	}
+
 	if (!skeleton || simulator->joints_dirty || !is_simulator_selected(simulator)) {
 		return;
 	}
@@ -472,7 +545,7 @@ void BoneClothSimulator3DGizmoPlugin::_redraw(const Ref<EditorNode3DGizmo> &p_gi
 	PackedVector3Array max_distance_lines;
 	PackedVector3Array backstop_lines;
 
-	for (const BoneClothSimulator3D::Chain &chain : simulator->chains) {
+	for (const BoneClothSimulator3D::Chain &chain : simulator->_get_chains()) {
 		for (uint32_t i = 1; i < chain.joints.size(); i++) {
 			const BoneClothSimulator3D::Joint &joint = chain.joints[i];
 			const BoneClothSimulator3D::Joint &parent = chain.joints[i - 1];
@@ -543,8 +616,8 @@ void BoneClothSimulator3DGizmoPlugin::_redraw(const Ref<EditorNode3DGizmo> &p_gi
 	}
 
 	for (const BoneClothSimulator3D::Link &link : simulator->links) {
-		lines.push_back(simulator->chains[link.chain_a].joints[link.depth].display_location);
-		lines.push_back(simulator->chains[link.chain_b].joints[link.depth].display_location);
+		lines.push_back(simulator->_get_joint(link.a).display_location);
+		lines.push_back(simulator->_get_joint(link.b).display_location);
 	}
 
 	if (show_backstop) {

@@ -89,6 +89,7 @@ void BoneClothSimulator3D::_update_joint_settings(Chain &p_chain) {
 }
 
 void BoneClothSimulator3D::_read_center(Skeleton3D *p_skeleton) {
+	LocalVector<Chain> &chains = _get_chains();
 	Vector3 location_sum;
 	Quaternion rotation_sum(0, 0, 0, 0);
 	Quaternion first_rotation;
@@ -99,7 +100,8 @@ void BoneClothSimulator3D::_read_center(Skeleton3D *p_skeleton) {
 		}
 
 		const Joint &root = chain.joints[0];
-		Quaternion rotation = (root.pose_basis.orthonormalized() * p_skeleton->get_bone_global_rest(root.bone).basis.orthonormalized().inverse()).get_rotation_quaternion();
+		const Basis rest = mesh_mode ? Basis() : p_skeleton->get_bone_global_rest(root.bone).basis.orthonormalized().inverse();
+		Quaternion rotation = (root.pose_basis.orthonormalized() * rest).get_rotation_quaternion();
 		if (count == 0) {
 			first_rotation = rotation;
 		} else if (first_rotation.dot(rotation) < 0.0f) {
@@ -203,6 +205,7 @@ static float get_hang_share(const Vector3 &p_offset, const Vector3 &p_move, cons
 }
 
 void BoneClothSimulator3D::_apply_sync(Skeleton3D *p_skeleton) {
+	LocalVector<Chain> &chains = _get_chains();
 	if (sync_bones.is_empty()) {
 		return;
 	}
@@ -293,6 +296,7 @@ void BoneClothSimulator3D::_apply_sync(Skeleton3D *p_skeleton) {
 }
 
 void BoneClothSimulator3D::_propagate_shock() {
+	LocalVector<Chain> &chains = _get_chains();
 	LocalVector<Transform3D> moves;
 	LocalVector<float> shares;
 	moves.resize(chains.size());
@@ -333,6 +337,7 @@ void BoneClothSimulator3D::_propagate_shock() {
 }
 
 void BoneClothSimulator3D::_step(const StepMotion &p_step, const LocalVector<PosedCollision> &p_collisions) {
+	LocalVector<Chain> &chains = _get_chains();
 	for (uint32_t c = 0; c < chains.size(); c++) {
 		Chain &chain = chains[c];
 		if (!chain.joints.is_empty() && chain.parent_chain < 0 && chain.same_as < 0) {
@@ -455,12 +460,14 @@ void BoneClothSimulator3D::_limit_movement(Chain &p_chain, Vector3 Joint::*p_fie
 }
 
 void BoneClothSimulator3D::_follow_parent_chain(Chain &p_chain) {
+	LocalVector<Chain> &chains = _get_chains();
 	if (p_chain.parent_chain >= 0) {
 		p_chain.joints[0].location = chains[p_chain.parent_chain].joints[p_chain.parent_joint].location;
 	}
 }
 
 void BoneClothSimulator3D::_tether(Chain &p_chain) {
+	LocalVector<Chain> &chains = _get_chains();
 	if (tether_limit <= 0.0f || p_chain.joints.is_empty()) {
 		return;
 	}
@@ -492,6 +499,7 @@ void BoneClothSimulator3D::_tether(Chain &p_chain) {
 }
 
 void BoneClothSimulator3D::_apply_friction() {
+	LocalVector<Chain> &chains = _get_chains();
 	if (collision_friction <= 0.0f) {
 		return;
 	}
@@ -670,8 +678,8 @@ void BoneClothSimulator3D::_solve_links() {
 	const float stiffness_per_step = per_step(link_stiffness, step_scale);
 
 	for (const Link &link : links) {
-		Joint &joint_a = chains[link.chain_a].joints[link.depth];
-		Joint &joint_b = chains[link.chain_b].joints[link.depth];
+		Joint &joint_a = _get_joint(link.a);
+		Joint &joint_b = _get_joint(link.b);
 		const Vector3 delta = joint_b.location - joint_a.location;
 		const float distance = delta.length();
 		if (distance <= 0.0f) {
@@ -697,6 +705,7 @@ float BoneClothSimulator3D::get_bend_volume(const Vector3 *p_points) {
 }
 
 void BoneClothSimulator3D::_bend() {
+	LocalVector<Chain> &chains = _get_chains();
 	if (link_bending <= 0.0f || bends.is_empty()) {
 		return;
 	}
@@ -834,8 +843,8 @@ void BoneClothSimulator3D::_space_links() {
 	}
 
 	for (const Link &link : links) {
-		Joint &joint_a = chains[link.chain_a].joints[link.depth];
-		Joint &joint_b = chains[link.chain_b].joints[link.depth];
+		Joint &joint_a = _get_joint(link.a);
+		Joint &joint_b = _get_joint(link.b);
 		const float strength = (joint_a.spacing + joint_b.spacing) * 0.5f;
 		const float spacing = joint_a.radius + joint_b.radius;
 		const Vector3 delta = joint_b.location - joint_a.location;
@@ -858,12 +867,12 @@ void BoneClothSimulator3D::_limit_link_stretch() {
 
 	const float limit = MAX(link_stretch_limit, 1.0f);
 	for (const Link &link : links) {
-		if (link.depth == 0) {
+		if (link.a.depth == 0 && link.b.depth == 0) {
 			continue;
 		}
 
-		Joint &joint_a = chains[link.chain_a].joints[link.depth];
-		Joint &joint_b = chains[link.chain_b].joints[link.depth];
+		Joint &joint_a = _get_joint(link.a);
+		Joint &joint_b = _get_joint(link.b);
 		const Vector3 delta = joint_b.location - joint_a.location;
 		const float distance = delta.length();
 		const float longest = link.length * limit;
@@ -914,6 +923,7 @@ void BoneClothSimulator3D::_collide_segment(Joint &r_a, Joint &r_b, float p_radi
 }
 
 void BoneClothSimulator3D::_collide(const LocalVector<PosedCollision> &p_collisions, Vector3 Joint::*p_field) {
+	LocalVector<Chain> &chains = _get_chains();
 	for (Chain &chain : chains) {
 		for (Joint &joint : chain.joints) {
 			joint.collision_pushes.clear();
@@ -932,11 +942,9 @@ void BoneClothSimulator3D::_collide(const LocalVector<PosedCollision> &p_collisi
 	}
 
 	for (const Link &link : links) {
-		Chain &chain_a = chains[link.chain_a];
-		Chain &chain_b = chains[link.chain_b];
-		Joint &joint_a = chain_a.joints[link.depth];
-		Joint &joint_b = chain_b.joints[link.depth];
-		_collide_segment(joint_a, joint_b, (joint_a.radius + joint_b.radius) * 0.5f, p_collisions, chain_a.collides, chain_b.collides, p_field, link_split);
+		Joint &joint_a = _get_joint(link.a);
+		Joint &joint_b = _get_joint(link.b);
+		_collide_segment(joint_a, joint_b, (joint_a.radius + joint_b.radius) * 0.5f, p_collisions, chains[link.a.chain].collides, chains[link.b.chain].collides, p_field, link_split);
 	}
 
 	for (Chain &chain : chains) {
@@ -1012,6 +1020,7 @@ void BoneClothSimulator3D::_restore_limits_and_lengths(Chain &p_chain) {
 }
 
 Vector3 BoneClothSimulator3D::_get_root_display(const Chain &p_chain) const {
+	const LocalVector<Chain> &chains = _get_chains();
 	const Joint &root = p_chain.joints[0];
 	return p_chain.parent_chain >= 0 ? chains[p_chain.parent_chain].joints[p_chain.parent_joint].display_location : root.current_pose_location + (root.location - root.pose_location);
 }
@@ -1047,9 +1056,15 @@ void BoneClothSimulator3D::_write_rotations(Skeleton3D *p_skeleton, const Chain 
 }
 
 void BoneClothSimulator3D::_read_frame(Skeleton3D *p_skeleton) {
+	LocalVector<Chain> &chains = _get_chains();
+	if (mesh_mode) {
+		_read_mesh_pose(p_skeleton);
+	}
 	for (Chain &chain : chains) {
 		if (!chain.joints.is_empty()) {
-			_read_pose(p_skeleton, chain);
+			if (!mesh_mode) {
+				_read_pose(p_skeleton, chain);
+			}
 			_update_joint_settings(chain);
 		}
 	}
@@ -1092,6 +1107,7 @@ bool BoneClothSimulator3D::_update_culling(Skeleton3D *p_skeleton) {
 }
 
 bool BoneClothSimulator3D::_is_on_screen(const Skeleton3D *p_skeleton, const Camera3D *p_camera) const {
+	const LocalVector<Chain> &chains = _get_chains();
 	AABB local_bounds;
 	bool found = false;
 	float margin = 0.0f;
@@ -1099,7 +1115,7 @@ bool BoneClothSimulator3D::_is_on_screen(const Skeleton3D *p_skeleton, const Cam
 		if (chain.joints.is_empty()) {
 			continue;
 		}
-		const Vector3 shift = p_skeleton->get_bone_global_pose(chain.joints[0].bone).origin - chain.joints[0].display_location;
+		const Vector3 shift = mesh_mode ? Vector3() : p_skeleton->get_bone_global_pose(chain.joints[0].bone).origin - chain.joints[0].display_location;
 		for (const Joint &joint : chain.joints) {
 			if (found) {
 				local_bounds.expand_to(joint.display_location + shift);
@@ -1128,6 +1144,7 @@ bool BoneClothSimulator3D::_is_on_screen(const Skeleton3D *p_skeleton, const Cam
 }
 
 void BoneClothSimulator3D::_reset(const Transform3D &p_skeleton_transform) {
+	LocalVector<Chain> &chains = _get_chains();
 	needs_reset = false;
 	for (Chain &chain : chains) {
 		for (Joint &joint : chain.joints) {
@@ -1147,6 +1164,7 @@ void BoneClothSimulator3D::_reset(const Transform3D &p_skeleton_transform) {
 }
 
 void BoneClothSimulator3D::_reset_motion(const Transform3D &p_skeleton_transform) {
+	LocalVector<Chain> &chains = _get_chains();
 	for (Chain &chain : chains) {
 		for (Joint &joint : chain.joints) {
 			joint.prev_pose_location = joint.current_pose_location;
@@ -1269,6 +1287,7 @@ BoneClothSimulator3D::FrameMotion BoneClothSimulator3D::_measure_motion(double p
 }
 
 void BoneClothSimulator3D::_run_steps(FrameMotion &r_motion, const LocalVector<PosedCollision> &p_collisions) {
+	LocalVector<Chain> &chains = _get_chains();
 	const float speed_limit = movement_speed_limit * units_per_meter;
 	for (int step = 0; step < r_motion.step_count; step++) {
 		if (r_motion.smoothing) {
@@ -1320,6 +1339,7 @@ void BoneClothSimulator3D::_run_steps(FrameMotion &r_motion, const LocalVector<P
 }
 
 void BoneClothSimulator3D::_settle_display(double p_delta, const FrameMotion &p_motion, const LocalVector<PosedCollision> &p_collisions) {
+	LocalVector<Chain> &chains = _get_chains();
 	const double spent = p_motion.teleported ? 1.0 : (p_motion.step_count * step_seconds + p_motion.dropped) / p_motion.elapsed;
 	prev_skeleton_transform = prev_skeleton_transform.interpolate_with(p_motion.skeleton_transform, float(spent));
 
@@ -1340,6 +1360,7 @@ void BoneClothSimulator3D::_settle_display(double p_delta, const FrameMotion &p_
 }
 
 void BoneClothSimulator3D::_copy_same_chains() {
+	LocalVector<Chain> &chains = _get_chains();
 	for (Chain &chain : chains) {
 		if (chain.same_as < 0) {
 			continue;
@@ -1356,6 +1377,7 @@ void BoneClothSimulator3D::_copy_same_chains() {
 }
 
 void BoneClothSimulator3D::_end_frame(Skeleton3D *p_skeleton) {
+	LocalVector<Chain> &chains = _get_chains();
 	_copy_same_chains();
 	prev_frame_center = frame_center;
 	prev_frame_center_rotation = frame_center_rotation;
@@ -1367,7 +1389,12 @@ void BoneClothSimulator3D::_end_frame(Skeleton3D *p_skeleton) {
 			joint.prev_pose_location = joint.current_pose_location;
 		}
 
-		_write_rotations(p_skeleton, chain, weight);
+		if (!mesh_mode) {
+			_write_rotations(p_skeleton, chain, weight);
+		}
+	}
+	if (mesh_mode) {
+		_write_mesh(weight * get_influence());
 	}
 
 	update_gizmos();

@@ -9,6 +9,7 @@ Bone-based cloth for Godot 4.7: hair, skirts, capes, tails and breasts that sway
 
 - Sphere, capsule, box and plane collisions keep cloth out of the body, and skirts can cling to the thighs (`collision_friction`).
 - Chains can be linked for skirts and capes, skirts keep their round shape (`link_bending`), and long hair can part over the shoulders.
+- A mesh mode moves cloth that has no bones: paint it in the editor.
 - A `BoneClothWind3D` node blows hair and clothes, and keeps them moving while the character stands still.
 - Hair and skirts flare out when the character spins (`centrifugal_acceleration`).
 - Cloth rides moving platforms without being thrown about (`anchor`).
@@ -46,6 +47,14 @@ Then copy `project/addons/bone_cloth` into your project's `addons/`.
 2. Add a chain and set its root and end bones.
 3. Pick a preset from the node's toolbar menu.
 4. Add collisions under the simulator and set their bones.
+
+For cloth with no bones of its own, use the mesh mode instead of chains:
+
+1. Set `mesh_instance` to the clothed mesh.
+2. Paint Move on the cloth and Fixed on a band at the waist. Through paints the far side too.
+3. Add collisions.
+
+Layered clothes are not supported yet.
 
 For wind, add a `BoneClothWind3D` anywhere in the scene and rotate it to aim. It blows along its -Z axis.
 

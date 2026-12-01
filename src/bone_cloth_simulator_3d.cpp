@@ -3,6 +3,7 @@
 #include "bone_cloth_bone_lookup.h"
 
 #include <godot_cpp/classes/engine.hpp>
+#include <godot_cpp/classes/mesh_instance3d.hpp>
 #include <godot_cpp/classes/performance.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/math.hpp>
@@ -94,6 +95,13 @@ void BoneClothSimulator3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_sync_bone_falloff_amount", "index"), &BoneClothSimulator3D::get_sync_bone_falloff_amount);
 
 	ClassDB::bind_method(D_METHOD("reset"), &BoneClothSimulator3D::reset);
+
+	ADD_GROUP("Mesh", "mesh_");
+	BIND_PROPERTY(PropertyInfo(Variant::NODE_PATH, "mesh_instance", PROPERTY_HINT_NODE_PATH_VALID_TYPES, "MeshInstance3D"), mesh_instance, "path");
+	BIND_PROPERTY(PropertyInfo(Variant::FLOAT, "mesh_point_spacing", PROPERTY_HINT_RANGE, "0.01,0.2,0.001,or_greater,suffix:m"), mesh_point_spacing, "spacing");
+	BIND_PROPERTY(PropertyInfo(Variant::PACKED_VECTOR4_ARRAY, "mesh_paint", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), mesh_paint, "paint");
+	BIND_PROPERTY(PropertyInfo(Variant::FLOAT, "mesh_paint_spacing", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), mesh_paint_spacing, "spacing");
+	ADD_GROUP("", "");
 
 	// godot-cpp에는 ADD_ARRAY_COUNT가 없어서 PROPERTY_USAGE_ARRAY로 대신한다.
 	BIND_PROPERTY(PropertyInfo(Variant::INT, "chain_count", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_ARRAY, "Chains,chains/"), chain_count, "count");
@@ -204,6 +212,9 @@ void BoneClothSimulator3D::_bind_methods() {
 	BIND_ENUM_CONSTANT(SYNC_DIRECTION_POSITIVE);
 	BIND_ENUM_CONSTANT(SYNC_DIRECTION_NEGATIVE);
 	BIND_ENUM_CONSTANT(SYNC_DIRECTION_NONE);
+	BIND_ENUM_CONSTANT(MESH_PAINT_NONE);
+	BIND_ENUM_CONSTANT(MESH_PAINT_MOVE);
+	BIND_ENUM_CONSTANT(MESH_PAINT_FIXED);
 }
 
 void BoneClothSimulator3D::_notification(int p_what) {
@@ -211,6 +222,18 @@ void BoneClothSimulator3D::_notification(int p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			if (Engine::get_singleton()->is_editor_hint()) {
 				set_notify_transform(true);
+			}
+			if (mesh_mode) {
+				joints_dirty = true;
+			}
+		} break;
+		case NOTIFICATION_EXIT_TREE: {
+			_clear_mesh_copy();
+		} break;
+		case NOTIFICATION_INTERNAL_PROCESS: {
+			if (!is_active() && mesh_copy.shown) {
+				_show_mesh_copy(false);
+				needs_reset = true;
 			}
 		} break;
 		case NOTIFICATION_CHILD_ORDER_CHANGED:
@@ -252,7 +275,7 @@ bool BoneClothSimulator3D::_set(const StringName &p_name, const Variant &p_value
 
 	const int which = path.get_slice("/", 1).to_int();
 	const String what = path.get_slice("/", 2);
-	ERR_FAIL_INDEX_V(which, int(chains.size()), false);
+	ERR_FAIL_INDEX_V(which, int(bone_chains.size()), false);
 
 	if (what == "root_bone_name") {
 		set_root_bone_name(which, p_value);
@@ -322,7 +345,7 @@ bool BoneClothSimulator3D::_get(const StringName &p_name, Variant &r_ret) const 
 
 	const int which = path.get_slice("/", 1).to_int();
 	const String what = path.get_slice("/", 2);
-	ERR_FAIL_INDEX_V(which, int(chains.size()), false);
+	ERR_FAIL_INDEX_V(which, int(bone_chains.size()), false);
 
 	if (what == "root_bone_name") {
 		r_ret = get_root_bone_name(which);
@@ -378,30 +401,31 @@ void BoneClothSimulator3D::_get_property_list(List<PropertyInfo> *p_list) const 
 		p_list->push_back(PropertyInfo(Variant::FLOAT, path + "falloff_amount", PROPERTY_HINT_RANGE, "0,1,0.001", falloff_usage));
 	}
 
-	for (uint32_t i = 0; i < chains.size(); i++) {
+	const uint32_t shown = mesh_mode ? PROPERTY_USAGE_STORAGE : PROPERTY_USAGE_DEFAULT;
+	for (uint32_t i = 0; i < bone_chains.size(); i++) {
 		String path = "chains/" + itos(i) + "/";
-		p_list->push_back(PropertyInfo(Variant::STRING, path + "root_bone_name", hint, bone_names));
+		p_list->push_back(PropertyInfo(Variant::STRING, path + "root_bone_name", hint, bone_names, shown));
 		p_list->push_back(PropertyInfo(Variant::INT, path + "root_bone", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR));
-		p_list->push_back(PropertyInfo(Variant::STRING, path + "end_bone_name", hint, bone_names));
+		p_list->push_back(PropertyInfo(Variant::STRING, path + "end_bone_name", hint, bone_names, shown));
 		p_list->push_back(PropertyInfo(Variant::INT, path + "end_bone", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR));
 
-		const bool has_end_bone = chains[i].end_bone != -1;
-		const uint32_t extend_usage = has_end_bone ? PROPERTY_USAGE_DEFAULT : PROPERTY_USAGE_NONE;
-		const uint32_t tip_usage = has_end_bone && chains[i].extend_end_bone ? PROPERTY_USAGE_DEFAULT : PROPERTY_USAGE_NONE;
+		const bool has_end_bone = bone_chains[i].end_bone != -1;
+		const uint32_t extend_usage = has_end_bone ? shown : PROPERTY_USAGE_NONE;
+		const uint32_t tip_usage = has_end_bone && bone_chains[i].extend_end_bone ? shown : PROPERTY_USAGE_NONE;
 		p_list->push_back(PropertyInfo(Variant::BOOL, path + "extend_end_bone", PROPERTY_HINT_NONE, "", extend_usage));
 		p_list->push_back(PropertyInfo(Variant::INT, path + "end_bone/direction", PROPERTY_HINT_ENUM, "+X,-X,+Y,-Y,+Z,-Z,FromParent", tip_usage));
 		p_list->push_back(PropertyInfo(Variant::FLOAT, path + "end_bone/length", PROPERTY_HINT_RANGE, "0,1,0.001,or_greater,suffix:m", tip_usage));
 
-		const Chain &chain = chains[i];
+		const Chain &chain = bone_chains[i];
 		const bool all = chain.enable_all_child_collisions;
-		const uint32_t exclude_usage = all ? PROPERTY_USAGE_DEFAULT : PROPERTY_USAGE_NONE;
-		const uint32_t collision_usage = all ? PROPERTY_USAGE_NONE : PROPERTY_USAGE_DEFAULT;
-		p_list->push_back(PropertyInfo(Variant::BOOL, path + "enable_all_child_collisions"));
-		p_list->push_back(PropertyInfo(Variant::INT, path + "exclude_collision_count", PROPERTY_HINT_NONE, "", all ? PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_ARRAY : PROPERTY_USAGE_NONE, "Exclude Collisions," + path + "exclude_collisions/"));
+		const uint32_t exclude_usage = all ? shown : PROPERTY_USAGE_NONE;
+		const uint32_t collision_usage = all ? PROPERTY_USAGE_NONE : shown;
+		p_list->push_back(PropertyInfo(Variant::BOOL, path + "enable_all_child_collisions", PROPERTY_HINT_NONE, "", shown));
+		p_list->push_back(PropertyInfo(Variant::INT, path + "exclude_collision_count", PROPERTY_HINT_NONE, "", all ? shown | PROPERTY_USAGE_ARRAY : PROPERTY_USAGE_NONE, "Exclude Collisions," + path + "exclude_collisions/"));
 		for (uint32_t j = 0; j < chain.exclude_collisions.size(); j++) {
 			p_list->push_back(PropertyInfo(Variant::NODE_PATH, path + "exclude_collisions/" + itos(j), PROPERTY_HINT_NODE_PATH_VALID_TYPES, "BoneClothCollision3D", exclude_usage));
 		}
-		p_list->push_back(PropertyInfo(Variant::INT, path + "collision_count", PROPERTY_HINT_NONE, "", all ? PROPERTY_USAGE_NONE : PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_ARRAY, "Collisions," + path + "collisions/"));
+		p_list->push_back(PropertyInfo(Variant::INT, path + "collision_count", PROPERTY_HINT_NONE, "", all ? PROPERTY_USAGE_NONE : shown | PROPERTY_USAGE_ARRAY, "Collisions," + path + "collisions/"));
 		for (uint32_t j = 0; j < chain.collisions.size(); j++) {
 			p_list->push_back(PropertyInfo(Variant::NODE_PATH, path + "collisions/" + itos(j), PROPERTY_HINT_NODE_PATH_VALID_TYPES, "BoneClothCollision3D", collision_usage));
 		}
@@ -409,6 +433,10 @@ void BoneClothSimulator3D::_get_property_list(List<PropertyInfo> *p_list) const 
 }
 
 void BoneClothSimulator3D::_validate_property(PropertyInfo &p_property) const {
+	if (mesh_mode && p_property.name == StringName("chain_count")) {
+		p_property.usage = PROPERTY_USAGE_STORAGE;
+	}
+
 	if (link_mode == LINK_MODE_NONE && (p_property.name == StringName("link_stiffness") || p_property.name == StringName("link_stretch_limit") || p_property.name == StringName("link_split") || p_property.name == StringName("link_bending") || String(p_property.name).begins_with("link_spacing/"))) {
 		p_property.usage = PROPERTY_USAGE_NO_EDITOR;
 	}
@@ -447,21 +475,64 @@ Ref<BoneClothPreset> BoneClothSimulator3D::make_preset() const {
 	return made;
 }
 
+void BoneClothSimulator3D::set_mesh_instance(const NodePath &p_path) {
+	if (p_path == mesh_instance) {
+		return;
+	}
+	mesh_instance = p_path;
+	mesh_mode = !p_path.is_empty();
+	joints_dirty = true;
+	notify_property_list_changed();
+	update_configuration_warnings();
+}
+
+NodePath BoneClothSimulator3D::get_mesh_instance() const {
+	return mesh_instance;
+}
+
+void BoneClothSimulator3D::set_mesh_point_spacing(float p_spacing) {
+	mesh_point_spacing = MAX(p_spacing, 0.001f);
+	joints_dirty = true;
+}
+
+float BoneClothSimulator3D::get_mesh_point_spacing() const {
+	return mesh_point_spacing;
+}
+
+void BoneClothSimulator3D::set_mesh_paint(const PackedVector4Array &p_paint) {
+	mesh_paint = p_paint;
+	joints_dirty = true;
+	update_configuration_warnings();
+}
+
+PackedVector4Array BoneClothSimulator3D::get_mesh_paint() const {
+	return mesh_paint;
+}
+
+void BoneClothSimulator3D::set_mesh_paint_spacing(float p_spacing) {
+	mesh_paint_spacing = MAX(p_spacing, 0.0f);
+	joints_dirty = true;
+}
+
+float BoneClothSimulator3D::get_mesh_paint_spacing() const {
+	return mesh_paint_spacing;
+}
+
 void BoneClothSimulator3D::set_chain_count(int p_count) {
 	ERR_FAIL_COND(p_count < 0);
-	chains.resize(p_count);
+	bone_chains.resize(p_count);
 	joints_dirty = true;
 	notify_property_list_changed();
 	update_configuration_warnings();
 }
 
 int BoneClothSimulator3D::get_chain_count() const {
-	return chains.size();
+	return bone_chains.size();
 }
 
 void BoneClothSimulator3D::set_root_bone_name(int p_index, const String &p_bone_name) {
-	ERR_FAIL_INDEX(p_index, int(chains.size()));
-	chains[p_index].root_bone_name = p_bone_name;
+	ERR_FAIL_INDEX(p_index, int(bone_chains.size()));
+	bone_chains[p_index].root_bone_name = p_bone_name;
 	Skeleton3D *skeleton = get_skeleton();
 	if (skeleton) {
 		set_root_bone(p_index, find_bone_or_warn(skeleton, p_bone_name, "Chain " + itos(p_index) + ": root bone"));
@@ -469,13 +540,13 @@ void BoneClothSimulator3D::set_root_bone_name(int p_index, const String &p_bone_
 }
 
 String BoneClothSimulator3D::get_root_bone_name(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, int(chains.size()), String());
-	return chains[p_index].root_bone_name;
+	ERR_FAIL_INDEX_V(p_index, int(bone_chains.size()), String());
+	return bone_chains[p_index].root_bone_name;
 }
 
 void BoneClothSimulator3D::set_root_bone(int p_index, int p_bone) {
-	ERR_FAIL_INDEX(p_index, int(chains.size()));
-	Chain &chain = chains[p_index];
+	ERR_FAIL_INDEX(p_index, int(bone_chains.size()));
+	Chain &chain = bone_chains[p_index];
 	chain.root_bone = p_bone;
 	read_bone_name(get_skeleton(), chain.root_bone, chain.root_bone_name, "Chain " + itos(p_index) + ": root bone");
 
@@ -484,13 +555,13 @@ void BoneClothSimulator3D::set_root_bone(int p_index, int p_bone) {
 }
 
 int BoneClothSimulator3D::get_root_bone(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, int(chains.size()), -1);
-	return chains[p_index].root_bone;
+	ERR_FAIL_INDEX_V(p_index, int(bone_chains.size()), -1);
+	return bone_chains[p_index].root_bone;
 }
 
 void BoneClothSimulator3D::set_end_bone_name(int p_index, const String &p_bone_name) {
-	ERR_FAIL_INDEX(p_index, int(chains.size()));
-	chains[p_index].end_bone_name = p_bone_name;
+	ERR_FAIL_INDEX(p_index, int(bone_chains.size()));
+	bone_chains[p_index].end_bone_name = p_bone_name;
 	Skeleton3D *skeleton = get_skeleton();
 	if (skeleton) {
 		set_end_bone(p_index, find_bone_or_warn(skeleton, p_bone_name, "Chain " + itos(p_index) + ": end bone"));
@@ -498,13 +569,13 @@ void BoneClothSimulator3D::set_end_bone_name(int p_index, const String &p_bone_n
 }
 
 String BoneClothSimulator3D::get_end_bone_name(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, int(chains.size()), String());
-	return chains[p_index].end_bone_name;
+	ERR_FAIL_INDEX_V(p_index, int(bone_chains.size()), String());
+	return bone_chains[p_index].end_bone_name;
 }
 
 void BoneClothSimulator3D::set_end_bone(int p_index, int p_bone) {
-	ERR_FAIL_INDEX(p_index, int(chains.size()));
-	Chain &chain = chains[p_index];
+	ERR_FAIL_INDEX(p_index, int(bone_chains.size()));
+	Chain &chain = bone_chains[p_index];
 	chain.end_bone = p_bone;
 	read_bone_name(get_skeleton(), chain.end_bone, chain.end_bone_name, "Chain " + itos(p_index) + ": end bone");
 
@@ -514,67 +585,67 @@ void BoneClothSimulator3D::set_end_bone(int p_index, int p_bone) {
 }
 
 int BoneClothSimulator3D::get_end_bone(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, int(chains.size()), -1);
-	return chains[p_index].end_bone;
+	ERR_FAIL_INDEX_V(p_index, int(bone_chains.size()), -1);
+	return bone_chains[p_index].end_bone;
 }
 
 void BoneClothSimulator3D::set_extend_end_bone(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, int(chains.size()));
-	chains[p_index].extend_end_bone = p_enabled;
+	ERR_FAIL_INDEX(p_index, int(bone_chains.size()));
+	bone_chains[p_index].extend_end_bone = p_enabled;
 	joints_dirty = true;
 	notify_property_list_changed();
 }
 
 bool BoneClothSimulator3D::is_end_bone_extended(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, int(chains.size()), false);
-	return chains[p_index].extend_end_bone;
+	ERR_FAIL_INDEX_V(p_index, int(bone_chains.size()), false);
+	return bone_chains[p_index].extend_end_bone;
 }
 
 void BoneClothSimulator3D::set_end_bone_direction(int p_index, BoneDirection p_bone_direction) {
-	ERR_FAIL_INDEX(p_index, int(chains.size()));
+	ERR_FAIL_INDEX(p_index, int(bone_chains.size()));
 	ERR_FAIL_INDEX(int(p_bone_direction), int(BONE_DIRECTION_FROM_PARENT) + 1);
-	chains[p_index].end_bone_direction = p_bone_direction;
+	bone_chains[p_index].end_bone_direction = p_bone_direction;
 	joints_dirty = true;
 }
 
 SkeletonModifier3D::BoneDirection BoneClothSimulator3D::get_end_bone_direction(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, int(chains.size()), BONE_DIRECTION_FROM_PARENT);
-	return chains[p_index].end_bone_direction;
+	ERR_FAIL_INDEX_V(p_index, int(bone_chains.size()), BONE_DIRECTION_FROM_PARENT);
+	return bone_chains[p_index].end_bone_direction;
 }
 
 void BoneClothSimulator3D::set_end_bone_length(int p_index, float p_length) {
-	ERR_FAIL_INDEX(p_index, int(chains.size()));
-	chains[p_index].end_bone_length = p_length;
+	ERR_FAIL_INDEX(p_index, int(bone_chains.size()));
+	bone_chains[p_index].end_bone_length = p_length;
 	joints_dirty = true;
 }
 
 float BoneClothSimulator3D::get_end_bone_length(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, int(chains.size()), 0.0f);
-	return chains[p_index].end_bone_length;
+	ERR_FAIL_INDEX_V(p_index, int(bone_chains.size()), 0.0f);
+	return bone_chains[p_index].end_bone_length;
 }
 
 void BoneClothSimulator3D::set_enable_all_child_collisions(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, int(chains.size()));
-	chains[p_index].enable_all_child_collisions = p_enabled;
+	ERR_FAIL_INDEX(p_index, int(bone_chains.size()));
+	bone_chains[p_index].enable_all_child_collisions = p_enabled;
 	_build_same_chains();
 	notify_property_list_changed();
 	update_configuration_warnings();
 }
 
 bool BoneClothSimulator3D::are_all_child_collisions_enabled(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, int(chains.size()), false);
-	return chains[p_index].enable_all_child_collisions;
+	ERR_FAIL_INDEX_V(p_index, int(bone_chains.size()), false);
+	return bone_chains[p_index].enable_all_child_collisions;
 }
 
 bool BoneClothSimulator3D::_can_edit_collisions(int p_index, bool p_exclude) const {
-	ERR_FAIL_INDEX_V(p_index, int(chains.size()), false);
-	ERR_FAIL_COND_V_MSG(chains[p_index].enable_all_child_collisions != p_exclude, false, vformat("Chain %d: the %s list is used only while enable_all_child_collisions is %s.", p_index, p_exclude ? "exclude collision" : "collision", p_exclude ? "on" : "off"));
+	ERR_FAIL_INDEX_V(p_index, int(bone_chains.size()), false);
+	ERR_FAIL_COND_V_MSG(bone_chains[p_index].enable_all_child_collisions != p_exclude, false, vformat("Chain %d: the %s list is used only while enable_all_child_collisions is %s.", p_index, p_exclude ? "exclude collision" : "collision", p_exclude ? "on" : "off"));
 	return true;
 }
 
 void BoneClothSimulator3D::_set_collision_count(int p_index, int p_count, bool p_exclude) {
 	ERR_FAIL_COND(p_count < 0 || !_can_edit_collisions(p_index, p_exclude));
-	(chains[p_index].*(p_exclude ? &Chain::exclude_collisions : &Chain::collisions)).resize(p_count);
+	(bone_chains[p_index].*(p_exclude ? &Chain::exclude_collisions : &Chain::collisions)).resize(p_count);
 	_build_same_chains();
 	notify_property_list_changed();
 	update_configuration_warnings();
@@ -582,7 +653,7 @@ void BoneClothSimulator3D::_set_collision_count(int p_index, int p_count, bool p
 
 void BoneClothSimulator3D::_set_collision_path(int p_index, int p_collision, const NodePath &p_node_path, bool p_exclude) {
 	ERR_FAIL_COND(!_can_edit_collisions(p_index, p_exclude));
-	LocalVector<NodePath> &paths = chains[p_index].*(p_exclude ? &Chain::exclude_collisions : &Chain::collisions);
+	LocalVector<NodePath> &paths = bone_chains[p_index].*(p_exclude ? &Chain::exclude_collisions : &Chain::collisions);
 	ERR_FAIL_INDEX(p_collision, int(paths.size()));
 	ERR_FAIL_COND_EDMSG(!_is_child_collision(p_node_path), "Collision must be a BoneClothCollision3D child of this BoneClothSimulator3D.");
 	paths[p_collision] = p_node_path;
@@ -595,8 +666,8 @@ void BoneClothSimulator3D::set_exclude_collision_count(int p_index, int p_count)
 }
 
 int BoneClothSimulator3D::get_exclude_collision_count(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, int(chains.size()), 0);
-	return chains[p_index].exclude_collisions.size();
+	ERR_FAIL_INDEX_V(p_index, int(bone_chains.size()), 0);
+	return bone_chains[p_index].exclude_collisions.size();
 }
 
 void BoneClothSimulator3D::set_exclude_collision_path(int p_index, int p_collision, const NodePath &p_node_path) {
@@ -604,9 +675,9 @@ void BoneClothSimulator3D::set_exclude_collision_path(int p_index, int p_collisi
 }
 
 NodePath BoneClothSimulator3D::get_exclude_collision_path(int p_index, int p_collision) const {
-	ERR_FAIL_INDEX_V(p_index, int(chains.size()), NodePath());
-	ERR_FAIL_INDEX_V(p_collision, int(chains[p_index].exclude_collisions.size()), NodePath());
-	return chains[p_index].exclude_collisions[p_collision];
+	ERR_FAIL_INDEX_V(p_index, int(bone_chains.size()), NodePath());
+	ERR_FAIL_INDEX_V(p_collision, int(bone_chains[p_index].exclude_collisions.size()), NodePath());
+	return bone_chains[p_index].exclude_collisions[p_collision];
 }
 
 void BoneClothSimulator3D::clear_exclude_collisions(int p_index) {
@@ -618,8 +689,8 @@ void BoneClothSimulator3D::set_collision_count(int p_index, int p_count) {
 }
 
 int BoneClothSimulator3D::get_collision_count(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, int(chains.size()), 0);
-	return chains[p_index].collisions.size();
+	ERR_FAIL_INDEX_V(p_index, int(bone_chains.size()), 0);
+	return bone_chains[p_index].collisions.size();
 }
 
 void BoneClothSimulator3D::set_collision_path(int p_index, int p_collision, const NodePath &p_node_path) {
@@ -627,9 +698,9 @@ void BoneClothSimulator3D::set_collision_path(int p_index, int p_collision, cons
 }
 
 NodePath BoneClothSimulator3D::get_collision_path(int p_index, int p_collision) const {
-	ERR_FAIL_INDEX_V(p_index, int(chains.size()), NodePath());
-	ERR_FAIL_INDEX_V(p_collision, int(chains[p_index].collisions.size()), NodePath());
-	return chains[p_index].collisions[p_collision];
+	ERR_FAIL_INDEX_V(p_index, int(bone_chains.size()), NodePath());
+	ERR_FAIL_INDEX_V(p_collision, int(bone_chains[p_index].collisions.size()), NodePath());
+	return bone_chains[p_index].collisions[p_collision];
 }
 
 void BoneClothSimulator3D::clear_collisions(int p_index) {
@@ -869,7 +940,7 @@ static bool is_on_bone_path(const Skeleton3D *p_skeleton, int p_root, int p_end,
 
 PackedStringArray BoneClothSimulator3D::_get_configuration_warnings() const {
 	PackedStringArray warnings;
-	if (chains.is_empty()) {
+	if (bone_chains.is_empty() && !mesh_mode) {
 		warnings.push_back("No chains. Add a chain under Chains and pick its root bone and end bone.");
 	}
 
@@ -891,12 +962,26 @@ PackedStringArray BoneClothSimulator3D::_get_configuration_warnings() const {
 		warnings.push_back(vformat("Anchor '%s' is not a Node3D.", anchor));
 	}
 
+	if (mesh_mode && is_inside_tree()) {
+		const MeshInstance3D *mesh_node = Object::cast_to<MeshInstance3D>(get_node_or_null(mesh_instance));
+		if (!mesh_node || mesh_node->get_mesh().is_null() || mesh_node->get_skin().is_null()) {
+			warnings.push_back(vformat("Mesh '%s' is not a MeshInstance3D with a mesh and a skin.", mesh_instance));
+		}
+		bool moves = false;
+		for (int64_t i = 0; i < mesh_paint.size() && !moves; i++) {
+			moves = int(mesh_paint[i].w) == MESH_PAINT_MOVE;
+		}
+		if (!moves) {
+			warnings.push_back("Nothing is painted Move, so the mesh does not sway. With the Move tool in the 3D toolbar, paint the cloth that sways; with Fixed, the part it hangs from, such as the waistband.");
+		}
+	}
+
 	if (skeleton && !backstop_bone_name.is_empty() && backstop_bone < 0) {
 		warnings.push_back(vformat("Backstop bone '%s' is not in the skeleton.", backstop_bone_name));
 	}
 
-	for (uint32_t c = 0; c < chains.size(); c++) {
-		const Chain &chain = chains[c];
+	for (uint32_t c = 0; c < bone_chains.size() && !mesh_mode; c++) {
+		const Chain &chain = bone_chains[c];
 		PackedStringArray problems;
 		if (skeleton) {
 			const bool no_root = chain.root_bone_name.is_empty();
@@ -918,11 +1003,11 @@ PackedStringArray BoneClothSimulator3D::_get_configuration_warnings() const {
 
 			bool has_trunk = false;
 			for (uint32_t other = 0; other < c && has_path; other++) {
-				has_trunk = has_trunk || is_on_bone_path(skeleton, chains[other].root_bone, chains[other].end_bone, chain.root_bone);
+				has_trunk = has_trunk || is_on_bone_path(skeleton, bone_chains[other].root_bone, bone_chains[other].end_bone, chain.root_bone);
 			}
 
-			for (uint32_t other = c + 1; other < chains.size() && has_path && !has_trunk; other++) {
-				const Chain &later = chains[other];
+			for (uint32_t other = c + 1; other < bone_chains.size() && has_path && !has_trunk; other++) {
+				const Chain &later = bone_chains[other];
 				if (later.root_bone != chain.root_bone && is_on_bone_path(skeleton, later.root_bone, later.end_bone, chain.root_bone)) {
 					problems.push_back(vformat("root bone '%s' is on chain %d, so move chain %d above this chain", chain.root_bone_name, other, other));
 					break;
@@ -962,19 +1047,19 @@ void BoneClothSimulator3D::_skeleton_changed(Skeleton3D *p_old_skeleton, Skeleto
 }
 
 void BoneClothSimulator3D::_validate_bone_names() {
-	for (uint32_t i = 0; i < chains.size(); i++) {
-		const String root_name = chains[i].root_bone_name;
+	for (uint32_t i = 0; i < bone_chains.size(); i++) {
+		const String root_name = bone_chains[i].root_bone_name;
 		if (!root_name.is_empty()) {
 			set_root_bone_name(i, root_name);
-		} else if (chains[i].root_bone != -1) {
-			set_root_bone(i, chains[i].root_bone);
+		} else if (bone_chains[i].root_bone != -1) {
+			set_root_bone(i, bone_chains[i].root_bone);
 		}
 
-		const String end_name = chains[i].end_bone_name;
+		const String end_name = bone_chains[i].end_bone_name;
 		if (!end_name.is_empty()) {
 			set_end_bone_name(i, end_name);
-		} else if (chains[i].end_bone != -1) {
-			set_end_bone(i, chains[i].end_bone);
+		} else if (bone_chains[i].end_bone != -1) {
+			set_end_bone(i, bone_chains[i].end_bone);
 		}
 	}
 
@@ -1007,6 +1092,7 @@ float BoneClothSimulator3D::_get_units_per_meter(const Skeleton3D *p_skeleton) c
 }
 
 void BoneClothSimulator3D::_process_modification_with_delta(double p_delta) {
+	LocalVector<Chain> &chains = _get_chains();
 	Skeleton3D *skeleton = get_skeleton();
 	if (!skeleton) {
 		return;
@@ -1015,7 +1101,11 @@ void BoneClothSimulator3D::_process_modification_with_delta(double p_delta) {
 	const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 
 	_rebuild_if_changed(skeleton);
-	if (!_update_culling(skeleton)) {
+	const bool culling = !_update_culling(skeleton);
+	if (mesh_mode && mesh_copy.shown == culling) {
+		_show_mesh_copy(!culling);
+	}
+	if (culling) {
 		culled = true;
 		monitor_time.sum.fetch_add(std::chrono::nanoseconds(std::chrono::steady_clock::now() - start).count(), std::memory_order_relaxed);
 		return;
