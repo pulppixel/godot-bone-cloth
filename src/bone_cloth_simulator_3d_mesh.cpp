@@ -11,6 +11,7 @@
 #include <godot_cpp/templates/hash_set.hpp>
 
 #include <algorithm>
+#include <cfloat>
 
 using namespace godot;
 
@@ -279,7 +280,7 @@ uint32_t BoneClothSimulator3D::MeshPoints::take(const MeshPoints &p_from, uint32
 
 bool BoneClothSimulator3D::_weld_mesh(Skeleton3D *p_skeleton, MeshPoints &r_points, LocalVector<LocalVector<uint32_t>> &r_to_points) const {
 	const MeshInstance3D *mesh_node = Object::cast_to<MeshInstance3D>(get_node_or_null(mesh_instance));
-	const Ref<ArrayMesh> mesh = mesh_node ? mesh_node->get_mesh() : Ref<ArrayMesh>();
+	const Ref<ArrayMesh> mesh = mesh_node ? Ref<ArrayMesh>(mesh_node->get_mesh()) : Ref<ArrayMesh>();
 	if (mesh.is_null() || mesh_node->get_skin().is_null()) {
 		return false;
 	}

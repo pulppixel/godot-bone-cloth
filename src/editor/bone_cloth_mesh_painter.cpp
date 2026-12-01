@@ -10,6 +10,8 @@
 #include <godot_cpp/classes/mesh_instance3d.hpp>
 #include <godot_cpp/core/class_db.hpp>
 
+#include <cfloat>
+
 using namespace godot;
 
 static constexpr const char *TOOL_NAMES[] = { "Move", "Fixed", "Erase" };
