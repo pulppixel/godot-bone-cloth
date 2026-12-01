@@ -50,15 +50,9 @@ collision_friction = 0.1
 wind_influence/value = 2.0
 wind_influence/damping_curve = SubResource("Curve_wind_coat")
 wind_sync = 0.9
-sync/value = 0.5
-sync/bone_count = 2
 depth_inertia = 0.7
 centrifugal_acceleration = 0.3
 movement_speed_limit = 4.0
-sync/bones/0/bone_name = "LeftUpperLeg"
-sync/bones/0/bone = 95
-sync/bones/1/bone_name = "RightUpperLeg"
-sync/bones/1/bone = 134
 
 [node name="Thighs" type="BoneClothCollisionCapsule3D" parent="GeneralSkeleton/Coat" index="0" unique_id=512823305]
 radius = 0.088
