@@ -1,0 +1,173 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://demo/scripts/touch_controls.gd" id="1_touch"]
+[ext_resource type="Texture2D" path="res://demo/ui/touch/joystick_circle_pad_a.png" id="2_pad"]
+[ext_resource type="Texture2D" path="res://demo/ui/touch/joystick_circle_nub_a.png" id="3_nub"]
+[ext_resource type="Texture2D" path="res://demo/ui/touch/joystick_circle_nub_highlight.png" id="4_nub_on"]
+[ext_resource type="Texture2D" path="res://demo/ui/touch/button_circle.png" id="5_button"]
+[ext_resource type="Texture2D" path="res://demo/ui/touch/button_circle_highlight.png" id="6_button_on"]
+[ext_resource type="Texture2D" path="res://demo/ui/touch/icon_lock.png" id="7_lock"]
+[ext_resource type="Texture2D" path="res://demo/ui/touch/icon_burst.png" id="8_fire"]
+[ext_resource type="Texture2D" path="res://demo/ui/touch/icon_crosshair.png" id="9_aim"]
+[ext_resource type="Texture2D" path="res://demo/ui/touch/icon_jump.png" id="10_jump"]
+[ext_resource type="Texture2D" path="res://demo/ui/touch/icon_hand.png" id="11_hand"]
+[ext_resource type="Texture2D" path="res://demo/ui/touch/icon_steering_wheel.png" id="12_board"]
+
+[sub_resource type="StyleBoxTexture" id="StyleBoxTexture_pad"]
+texture = ExtResource("2_pad")
+
+[sub_resource type="StyleBoxTexture" id="StyleBoxTexture_nub"]
+texture = ExtResource("3_nub")
+
+[sub_resource type="StyleBoxTexture" id="StyleBoxTexture_nub_on"]
+texture = ExtResource("4_nub_on")
+
+[node name="TouchControls" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+modulate = Color(1, 1, 1, 0.75)
+script = ExtResource("1_touch")
+
+[node name="Stick" type="VirtualJoystick" parent="."]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_top = -330.0
+offset_right = 420.0
+grow_vertical = 0
+joystick_mode = 1
+joystick_size = 180.0
+tip_size = 80.0
+deadzone_ratio = 0.1
+initial_offset_ratio = Vector2(0.4, 0.6)
+action_left = &"move_left"
+action_right = &"move_right"
+action_up = &"move_forward"
+action_down = &"move_back"
+theme_override_styles/normal_joystick = SubResource("StyleBoxTexture_pad")
+theme_override_styles/pressed_joystick = SubResource("StyleBoxTexture_pad")
+theme_override_styles/normal_tip = SubResource("StyleBoxTexture_nub")
+theme_override_styles/pressed_tip = SubResource("StyleBoxTexture_nub_on")
+
+[node name="Sprint" type="TextureRect" parent="."]
+layout_mode = 0
+offset_right = 72.0
+offset_bottom = 72.0
+mouse_filter = 2
+texture = ExtResource("5_button")
+expand_mode = 1
+
+[node name="Icon" type="TextureRect" parent="Sprint"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 18.0
+offset_top = 18.0
+offset_right = -18.0
+offset_bottom = -18.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("7_lock")
+expand_mode = 1
+
+[node name="Left" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 4
+anchor_top = 0.5
+anchor_bottom = 0.5
+offset_top = -60.0
+offset_right = 200.0
+offset_bottom = 60.0
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Fire" type="TouchScreenButton" parent="Left"]
+position = Vector2(60, 12)
+scale = Vector2(0.75, 0.75)
+texture_normal = ExtResource("5_button")
+texture_pressed = ExtResource("6_button_on")
+action = "fire"
+
+[node name="Icon" type="Sprite2D" parent="Left/Fire"]
+position = Vector2(64, 64)
+scale = Vector2(0.7, 0.7)
+texture = ExtResource("8_fire")
+
+[node name="Right" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -430.0
+offset_top = -330.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="Fire" type="TouchScreenButton" parent="Right"]
+position = Vector2(262, 162)
+texture_normal = ExtResource("5_button")
+texture_pressed = ExtResource("6_button_on")
+action = "fire"
+
+[node name="Icon" type="Sprite2D" parent="Right/Fire"]
+position = Vector2(64, 64)
+scale = Vector2(0.8, 0.8)
+texture = ExtResource("8_fire")
+
+[node name="Aim" type="TouchScreenButton" parent="Right"]
+position = Vector2(296, 40)
+scale = Vector2(0.75, 0.75)
+texture_normal = ExtResource("5_button")
+texture_pressed = ExtResource("6_button_on")
+
+[node name="Icon" type="Sprite2D" parent="Right/Aim"]
+position = Vector2(64, 64)
+scale = Vector2(0.7, 0.7)
+texture = ExtResource("9_aim")
+
+[node name="Jump" type="TouchScreenButton" parent="Right"]
+position = Vector2(150, 222)
+scale = Vector2(0.75, 0.75)
+texture_normal = ExtResource("5_button")
+texture_pressed = ExtResource("6_button_on")
+action = "jump"
+
+[node name="Icon" type="Sprite2D" parent="Right/Jump"]
+position = Vector2(64, 64)
+scale = Vector2(0.7, 0.7)
+texture = ExtResource("10_jump")
+
+[node name="Board" type="TouchScreenButton" parent="Right"]
+position = Vector2(170, 110)
+scale = Vector2(0.6, 0.6)
+texture_normal = ExtResource("5_button")
+texture_pressed = ExtResource("6_button_on")
+action = "board"
+
+[node name="Icon" type="Sprite2D" parent="Right/Board"]
+position = Vector2(64, 64)
+scale = Vector2(0.7, 0.7)
+texture = ExtResource("12_board")
+
+[node name="Interact" type="TouchScreenButton" parent="Right"]
+position = Vector2(20, 60)
+scale = Vector2(0.75, 0.75)
+texture_normal = ExtResource("5_button")
+texture_pressed = ExtResource("6_button_on")
+action = "interact"
+
+[node name="Icon" type="Sprite2D" parent="Right/Interact"]
+position = Vector2(64, 64)
+scale = Vector2(0.7, 0.7)
+texture = ExtResource("11_hand")

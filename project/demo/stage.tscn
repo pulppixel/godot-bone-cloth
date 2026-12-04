@@ -33,6 +33,7 @@
 [ext_resource type="PackedScene" path="res://demo/shooter/radio.tscn" id="91_radio"]
 [ext_resource type="PackedScene" path="res://demo/stage/range.tscn" id="92_range"]
 [ext_resource type="Texture2D" uid="uid://dvm43idenr8wp" path="res://demo/ui/keys/keyboard_e_outline.png" id="93_key_e"]
+[ext_resource type="PackedScene" path="res://demo/ui/touch_controls.tscn" id="94_touch"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_i76fu"]
 radius = 0.25
@@ -579,6 +580,10 @@ self_modulate = Color(1, 1, 1, 0.7490196)
 layout_mode = 2
 text = "Character"
 vertical_alignment = 1
+
+[node name="TouchControls" parent="CanvasLayer" node_paths=PackedStringArray("player", "prompts") instance=ExtResource("94_touch")]
+player = NodePath("../../Player")
+prompts = NodePath("../Prompts")
 
 [node name="BoneClothWind3D" type="BoneClothWind3D" parent="." unique_id=268072479]
 strength = 8.0

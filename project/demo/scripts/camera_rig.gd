@@ -4,6 +4,7 @@ const CharacterSkin := preload("res://demo/scripts/skin.gd")
 
 const TIME_STEP := 0.1
 @export var mouse_deg_per_px := 0.15
+@export var touch_deg_per_px := 0.3
 @export var stick_deg_per_sec := 150.0
 @export var pitch_min_deg := -60.0
 @export var pitch_max_deg := 30.0
@@ -43,7 +44,11 @@ func frame(character: CharacterSkin) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	if event is InputEventScreenDrag:
+		_turn(event.relative * touch_deg_per_px)
+	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_turn(event.screen_relative * mouse_deg_per_px)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
