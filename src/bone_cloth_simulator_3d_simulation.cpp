@@ -1353,6 +1353,7 @@ void BoneClothSimulator3D::_settle_display(double p_delta, const FrameMotion &p_
 	_collide(p_collisions, &Joint::display_location);
 	for (Chain &chain : chains) {
 		if (!chain.joints.is_empty() && chain.same_as < 0) {
+			chain.joints[0].display_location = _get_root_display(chain);
 			_restore_lengths(chain, &Joint::display_location, &Joint::current_pose_location);
 			_limit_movement(chain, &Joint::display_location, &Joint::current_pose_location, backstop_center);
 		}
