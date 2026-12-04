@@ -25,7 +25,7 @@ Bone-based cloth for Godot 4.7: hair, skirts, capes, tails and breasts that sway
 
 Get it from the [Godot Asset Store](https://store.godotengine.org/asset/pulppixel/bone-cloth/), or download the zip from
 [Releases](https://github.com/pulppixel/godot-bone-cloth/releases) and extract it into your project.
-It runs on Windows, Linux and macOS.
+It runs on Windows, Linux, macOS, Android, iOS and the web. For a web export, turn on Extensions Support in the export preset.
 
 <details>
 <summary>Build it yourself</summary>
