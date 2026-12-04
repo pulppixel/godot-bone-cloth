@@ -118,3 +118,4 @@ common/physics_interpolation=true
 
 lights_and_shadows/use_physical_light_units=true
 anti_aliasing/quality/msaa_3d=2
+textures/vram_compression/import_etc2_astc=true

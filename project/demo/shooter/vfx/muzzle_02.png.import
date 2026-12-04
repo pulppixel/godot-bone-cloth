@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://c7sc6qicqu1fo"
 path.s3tc="res://.godot/imported/muzzle_02.png-a2b6451b504790bbd0ec8258522e8bf0.s3tc.ctex"
+path.etc2="res://.godot/imported/muzzle_02.png-a2b6451b504790bbd0ec8258522e8bf0.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://demo/shooter/vfx/muzzle_02.png"
-dest_files=["res://.godot/imported/muzzle_02.png-a2b6451b504790bbd0ec8258522e8bf0.s3tc.ctex"]
+dest_files=["res://.godot/imported/muzzle_02.png-a2b6451b504790bbd0ec8258522e8bf0.s3tc.ctex", "res://.godot/imported/muzzle_02.png-a2b6451b504790bbd0ec8258522e8bf0.etc2.ctex"]
 
 [params]
 

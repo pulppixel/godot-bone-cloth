@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dpnwkjpehh8wp"
 path.s3tc="res://.godot/imported/hoverboard_0.png-77a5b42dbd53fac404b8bf05974bcf20.s3tc.ctex"
+path.etc2="res://.godot/imported/hoverboard_0.png-77a5b42dbd53fac404b8bf05974bcf20.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://demo/stage/board/hoverboard_0.png"
-dest_files=["res://.godot/imported/hoverboard_0.png-77a5b42dbd53fac404b8bf05974bcf20.s3tc.ctex"]
+dest_files=["res://.godot/imported/hoverboard_0.png-77a5b42dbd53fac404b8bf05974bcf20.s3tc.ctex", "res://.godot/imported/hoverboard_0.png-77a5b42dbd53fac404b8bf05974bcf20.etc2.ctex"]
 
 [params]
 

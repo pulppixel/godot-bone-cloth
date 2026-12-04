@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://d0jfxbalx25a4"
 path.s3tc="res://.godot/imported/smoke_03.png-2a413e1cddebcdb60e0c6381c039e1d4.s3tc.ctex"
+path.etc2="res://.godot/imported/smoke_03.png-2a413e1cddebcdb60e0c6381c039e1d4.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://demo/shooter/vfx/smoke_03.png"
-dest_files=["res://.godot/imported/smoke_03.png-2a413e1cddebcdb60e0c6381c039e1d4.s3tc.ctex"]
+dest_files=["res://.godot/imported/smoke_03.png-2a413e1cddebcdb60e0c6381c039e1d4.s3tc.ctex", "res://.godot/imported/smoke_03.png-2a413e1cddebcdb60e0c6381c039e1d4.etc2.ctex"]
 
 [params]
 

@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cdgqahn18o4g1"
 path.s3tc="res://.godot/imported/demo_b__09.png-fdf6a66f5b229a0a0c29e80dc323069a.s3tc.ctex"
+path.etc2="res://.godot/imported/demo_b__09.png-fdf6a66f5b229a0a0c29e80dc323069a.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://demo/characters/demo_b__09.png"
-dest_files=["res://.godot/imported/demo_b__09.png-fdf6a66f5b229a0a0c29e80dc323069a.s3tc.ctex"]
+dest_files=["res://.godot/imported/demo_b__09.png-fdf6a66f5b229a0a0c29e80dc323069a.s3tc.ctex", "res://.godot/imported/demo_b__09.png-fdf6a66f5b229a0a0c29e80dc323069a.etc2.ctex"]
 
 [params]
 

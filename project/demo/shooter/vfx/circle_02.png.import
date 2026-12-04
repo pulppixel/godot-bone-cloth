@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://lrrvfiy84fx8"
 path.s3tc="res://.godot/imported/circle_02.png-106e155e48a3eb9a22a35bb96b2f6043.s3tc.ctex"
+path.etc2="res://.godot/imported/circle_02.png-106e155e48a3eb9a22a35bb96b2f6043.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://demo/shooter/vfx/circle_02.png"
-dest_files=["res://.godot/imported/circle_02.png-106e155e48a3eb9a22a35bb96b2f6043.s3tc.ctex"]
+dest_files=["res://.godot/imported/circle_02.png-106e155e48a3eb9a22a35bb96b2f6043.s3tc.ctex", "res://.godot/imported/circle_02.png-106e155e48a3eb9a22a35bb96b2f6043.etc2.ctex"]
 
 [params]
 
