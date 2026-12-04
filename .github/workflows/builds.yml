@@ -7,15 +7,20 @@ on:
 
 jobs:
   build:
-    name: ${{ matrix.platform }}
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { platform: windows, arch: x86_64, os: windows-latest }
-          - { platform: linux, arch: x86_64, os: ubuntu-22.04 }
-          - { platform: macos, arch: universal, os: macos-latest, flags: macos_deployment_target=10.13 }
+          - { name: windows, platform: windows, arch: x86_64, os: windows-latest }
+          - { name: linux, platform: linux, arch: x86_64, os: ubuntu-22.04 }
+          - { name: macos, platform: macos, arch: universal, os: macos-latest, flags: macos_deployment_target=10.13 }
+          - { name: android-arm64, platform: android, arch: arm64, os: ubuntu-22.04 }
+          - { name: android-x86_64, platform: android, arch: x86_64, os: ubuntu-22.04 }
+          - { name: ios, platform: ios, arch: arm64, os: macos-latest }
+          - { name: web, platform: web, arch: wasm32, os: ubuntu-22.04 }
+          - { name: web-nothreads, platform: web, arch: wasm32, os: ubuntu-22.04, flags: threads=no }
     env:
       SCONS_CACHE: ${{ github.workspace }}/.scons-cache/
 
@@ -34,7 +39,7 @@ jobs:
       - name: Restore SCons cache
         uses: ./godot-cpp/.github/actions/godot-cache-restore
         with:
-          cache-name: ${{ matrix.platform }}
+          cache-name: ${{ matrix.name }}
 
       - name: Build
         shell: sh
@@ -45,7 +50,7 @@ jobs:
       - name: Save SCons cache
         uses: ./godot-cpp/.github/actions/godot-cache-save
         with:
-          cache-name: ${{ matrix.platform }}
+          cache-name: ${{ matrix.name }}
 
       - name: Test
         if: matrix.platform == 'linux'
@@ -59,11 +64,12 @@ jobs:
       - name: Upload
         uses: actions/upload-artifact@v7
         with:
-          name: bin-${{ matrix.platform }}
+          name: bin-${{ matrix.name }}
           path: |
             project/addons/bone_cloth/bin/*.dll
             project/addons/bone_cloth/bin/*.so
             project/addons/bone_cloth/bin/*.dylib
+            project/addons/bone_cloth/bin/*.wasm
           if-no-files-found: error
 
   merge:

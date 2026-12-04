@@ -12,6 +12,16 @@ linux.debug.x86_64 = "bin/libbonecloth.linux.template_debug.x86_64.so"
 linux.release.x86_64 = "bin/libbonecloth.linux.template_release.x86_64.so"
 macos.debug = "bin/libbonecloth.macos.template_debug.universal.dylib"
 macos.release = "bin/libbonecloth.macos.template_release.universal.dylib"
+android.debug.arm64 = "bin/libbonecloth.android.template_debug.arm64.so"
+android.release.arm64 = "bin/libbonecloth.android.template_release.arm64.so"
+android.debug.x86_64 = "bin/libbonecloth.android.template_debug.x86_64.so"
+android.release.x86_64 = "bin/libbonecloth.android.template_release.x86_64.so"
+ios.debug = "bin/libbonecloth.ios.template_debug.arm64.dylib"
+ios.release = "bin/libbonecloth.ios.template_release.arm64.dylib"
+web.debug.threads.wasm32 = "bin/libbonecloth.web.template_debug.wasm32.wasm"
+web.release.threads.wasm32 = "bin/libbonecloth.web.template_release.wasm32.wasm"
+web.debug.wasm32 = "bin/libbonecloth.web.template_debug.wasm32.nothreads.wasm"
+web.release.wasm32 = "bin/libbonecloth.web.template_release.wasm32.nothreads.wasm"
 
 [icons]
 
