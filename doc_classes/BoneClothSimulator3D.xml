@@ -444,7 +444,7 @@
 			Like [member local_movement_speed_limit], for rotation, in radians per second. [code]6.283[/code] (360 degrees) suits long hair. [code]0.0[/code] disables it.
 		</member>
 		<member name="max_distance/damping_curve" type="Curve" setter="set_max_distance_damping_curve" getter="get_max_distance_damping_curve">
-			Scales [member max_distance/value] from the roots ([code]0.0[/code]) to the tips ([code]1.0[/code]).
+			Scales [member max_distance/value] from the roots ([code]0.0[/code]) to the tips ([code]1.0[/code]). A joint stays only as close to its pose as the joint above it allows, so a curve that drops to [code]0.0[/code] does not pin the tips.
 		</member>
 		<member name="max_distance/value" type="float" setter="set_max_distance" getter="get_max_distance" default="0.0">
 			How far, in meters, each joint can move from its pose. Keeps chains from flying off in a dash or a sudden stop. [code]0.0[/code] disables it.
